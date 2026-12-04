@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "app", "lib"]
+  "include": ["src", "app", "lib", "api"]
 }

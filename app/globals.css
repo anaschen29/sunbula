@@ -17,7 +17,19 @@ body { margin: 0; min-height: 100vh; }
   line-height: 1.45;
 }
 .wrap.narrow { max-width: 480px; }
-.wrap.workspace { max-width: 610px; }
+.wrap.workspace { max-width: 610px; isolation: isolate; }
+.workspace-bayline {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: -1;
+  width: 100%;
+  height: clamp(5.5rem, 16vh, 13rem);
+  object-fit: cover;
+  object-position: 72% bottom;
+  filter: brightness(.43);
+  opacity: .22;
+  pointer-events: none;
+}
 .wrap h1, .wrap h2, .wrap p, .wrap legend, .wrap fieldset { margin: 0; }
 .wrap h1 { font-size: clamp(1.65rem, 5.5vw, 2.25rem); letter-spacing: -.045em; line-height: 1.15; overflow-wrap: anywhere; }
 .wrap h2 { font-size: 1.15rem; line-height: 1.3; letter-spacing: -.025em; }
@@ -60,7 +72,8 @@ body { margin: 0; min-height: 100vh; }
 .wrap .small-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 65px; border-bottom: 1px solid var(--line); margin-bottom: 23px; }
 .wrap .small-head > a { color: inherit; text-decoration: none; }
 .wrap .small-head > span:last-child:not(.brand) { color: var(--muted); font-size: .9rem; }
-.wrap .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 1.05rem; font-weight: 700; letter-spacing: -.025em; }
+.wrap .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 1.05rem; line-height: 1.15; font-weight: 700; letter-spacing: -.025em; text-wrap: balance; }
+.wrap .brand img { flex: none; }
 .wrap > .brand { margin: 28px 0; }
 .wrap .connection { display: inline-flex; align-items: center; gap: 7px; }
 .connection i { width: 8px; height: 8px; border-radius: 50%; background: #388151; }

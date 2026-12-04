@@ -1,9 +1,9 @@
 'use client';
 import {useEffect, useState, type FormEvent} from 'react';
 import {api, ApiError, dollars, saveOrganizerKey, shareLink, type TrackerEvent} from '../../lib/tracker-client';
-import {Brand, Field} from './ui';
+import {Brand, Field, organizationName} from './ui';
 
-type Access = 'loading' | 'ready' | 'access-key' | 'sign-in';
+type Access = 'loading' | 'ready' | 'access-key';
 type SessionList = {events: TrackerEvent[]};
 
 export default function Workspace() {
@@ -29,7 +29,7 @@ export default function Workspace() {
     }).catch(error => {
       if (!mounted) return;
       if (error instanceof ApiError && error.status === 401) {
-        setAccess(error.code === 'organizer_key_required' ? 'access-key' : 'sign-in');
+        setAccess('access-key');
         setError('');
       } else {
         setError('Could not load your sessions.');
@@ -82,6 +82,7 @@ export default function Workspace() {
   }
 
   return <main className="wrap workspace">
+    <img className="workspace-bayline" src="/bayline.svg" alt=""/>
     <header className="small-head"><Brand/><span>Organizer</span></header>
     <div className="heading-row">
       <h1>Fundraiser sessions</h1>
@@ -90,7 +91,6 @@ export default function Workspace() {
       </button>}
     </div>
     {access === 'loading' && !error && <p>Loading…</p>}
-    {access === 'sign-in' && <a className="primary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in to manage sessions</a>}
     {access === 'access-key' && <form className="panel form" onSubmit={unlock}>
       <Field label="Organizer key"><input type="password" value={key} autoComplete="current-password" onChange={e => setKey(e.target.value)} required/></Field>
       <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Open workspace'}</button>
@@ -99,7 +99,7 @@ export default function Workspace() {
     {access === 'ready' && <>
       {showCreate && <form className="panel form" onSubmit={create}>
         <h2>New session</h2>
-        <Field label="Session name"><input name="name" defaultValue="MCSF Fundraiser" maxLength={100} required/></Field>
+        <Field label="Session name"><input name="name" defaultValue={organizationName + ' Fundraiser'} maxLength={100} required/></Field>
         <div className="field-pair">
           <Field label="Starting pledges ($)"><input name="start" inputMode="decimal" defaultValue="0" required/></Field>
           <Field label="Goal ($)"><input name="goal" inputMode="decimal" placeholder="1,000,000" required/></Field>

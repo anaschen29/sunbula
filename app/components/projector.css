@@ -2,6 +2,8 @@
   --projector-fg: #f4f8ee;
   --projector-muted: #bacdc3;
   --projector-line: #547465;
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   min-height: 100svh;
   display: flex;
@@ -13,6 +15,18 @@
 }
 
 .projector *, .projector { box-sizing: border-box; }
+
+.projector__bayline {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  width: 100%;
+  height: clamp(5rem, 16vh, 13rem);
+  object-fit: cover;
+  object-position: 72% bottom;
+  opacity: .34;
+  pointer-events: none;
+}
 
 .projector__header {
   width: min(100%, 104rem);
@@ -33,16 +47,20 @@
 .projector__brand {
   gap: .5rem;
   font-weight: 680;
-  letter-spacing: .06em;
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  text-wrap: balance;
   font-size: clamp(1rem, 1.8vw, 1.6rem);
 }
 
 .projector__brand img {
   width: clamp(1.9rem, 3vw, 2.8rem);
   height: auto;
+  flex: none;
 }
 
 .projector__controls {
+  flex: none;
   gap: clamp(.5rem, 1.8vw, 1.7rem);
   font-size: clamp(.8rem, 1.1vw, 1.1rem);
 }
@@ -194,6 +212,13 @@
   .projector__heading h1 { font-size: 1.6rem; }
   .projector__details { padding-block-start: .6rem; }
   .projector__details dd { font-size: min(7vh, 14cqi, calc(157cqi / var(--amount-chars))); }
+}
+
+@media (max-width: 520px) {
+  .projector__brand { max-width: 13rem; font-size: .95rem; }
+  .projector__controls { display: grid; grid-template-columns: auto auto; gap: .15rem .5rem; }
+  .projector__controls > span { grid-column: 1; }
+  .projector__fullscreen { grid-column: 2; grid-row: 1 / span 2; }
 }
 
 @media (max-width: 360px) {

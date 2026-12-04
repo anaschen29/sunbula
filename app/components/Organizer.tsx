@@ -73,7 +73,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'sunbula-pledges.csv';
+      link.download = 'muslim-center-of-san-francisco-pledges.csv';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 3000);
     } catch (err) { setMessage((err as Error).message); }
@@ -81,7 +81,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
   }
 
   return <main className="wrap organizer">
-    <header className="small-head"><a href="/" aria-label="Sunbula sessions"><Brand/></a><Connection online={online}/></header>
+    <header className="small-head"><a href="/" aria-label="Muslim Center of San Francisco sessions"><Brand/></a><Connection online={online}/></header>
     <p className="event-name">{status} · Organizer</p>
     <div className="heading-row"><h1>{s.event.title}</h1>
       <a className="primary open-projector" href={projector} target="_blank" rel="noreferrer">Open projector</a>

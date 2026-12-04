@@ -72,6 +72,6 @@ function Session({route}: {route: Route}) {
 export default function Home() {
   const [route, setRoute] = useState<Route | null | undefined>(undefined);
   useEffect(() => { setRoute(readRoute()); }, []);
-  if (route === undefined) return <StatePanel title="Opening Sunbula…"/>;
+  if (route === undefined) return <StatePanel title="Opening pledge tracker…"/>;
   return route ? <Session route={route}/> : <Workspace/>;
 }

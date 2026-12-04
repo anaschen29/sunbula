@@ -1,7 +1,9 @@
 import type {ReactNode} from 'react';
 
-export function Brand() {
-  return <span className="brand"><img src="/favicon.svg" alt="" width="32" height="32"/>Sunbula</span>;
+export const organizationName = 'Muslim Center of San Francisco';
+
+export function Brand({className = 'brand'}: {className?: string}) {
+  return <span className={className}><img src="/favicon.svg" alt="" width="32" height="32"/><span>{organizationName}</span></span>;
 }
 
 export function Connection({online}: {online: boolean}) {

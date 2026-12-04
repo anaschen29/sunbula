@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { money, type Snapshot } from '../../lib/tracker-client';
 import { HeatMeter } from './HeatMeter';
+import { Brand } from './ui';
 import './projector.css';
 
 function amountStyle(cents: number) {
@@ -42,11 +43,9 @@ export default function Projector({ snap, online }: { snap: Snapshot; online: bo
 
   return (
     <main className="projector">
+      <img className="projector__bayline" src="/bayline.svg" alt="" />
       <header className="projector__header">
-        <div className="projector__brand">
-          <img src="/favicon.svg" alt="" width="40" height="40" />
-          <span>MCSF</span>
-        </div>
+        <Brand className="projector__brand" />
         <div className="projector__controls">
           {event.mode === 'practice' && <span className="projector__practice">Practice</span>}
           <span className={`projector__status${online ? '' : ' projector__status--stale'}`}>

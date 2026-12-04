@@ -1,5 +1,5 @@
-import { env } from "cloudflare:workers";
-import { requestOwnerId } from "./tracker-identity";
+import type { TrackerEnvironment } from "./tracker-database.js";
+import { requestOwnerId } from "./tracker-identity.js";
 
 type Fields = Record<string, unknown>;
 type EventRow = {
@@ -56,7 +56,7 @@ function fail(status: number, code: string, message: string): never {
   throw new Fault(status, code, message);
 }
 
-function db(): D1Database {
+function db(env: TrackerEnvironment) {
   if (!env.DB) fail(503, "database_unavailable", "The shared database is temporarily unavailable.");
   return env.DB;
 }
@@ -75,8 +75,8 @@ export async function endpoint(handle: () => Promise<Response>) {
   }
 }
 
-function owner(request: Request) {
-  return requestOwnerId(request) || fail(401, "sign_in_required", "Sign in to create or manage your events.");
+function owner(request: Request, env: TrackerEnvironment) {
+  return requestOwnerId(request, env.ORGANIZER_KEY) || fail(401, "sign_in_required", "Sign in to create or manage your events.");
 }
 
 async function body(request: Request, optional = false): Promise<Fields> {
@@ -148,8 +148,8 @@ function entry(row: PledgeRow) {
   };
 }
 
-async function auth(request: Request, eventId: string): Promise<Access> {
-  const event = await db().prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId).first<EventRow>();
+async function auth(request: Request, env: TrackerEnvironment, eventId: string): Promise<Access> {
+  const event = await db(env).prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId).first<EventRow>();
   if (!event) fail(404, "event_not_found", "This event could not be found.");
 
   const header = request.headers.get("authorization");
@@ -158,13 +158,13 @@ async function auth(request: Request, eventId: string): Promise<Access> {
     if (!token) fail(403, "invalid_link", "This private event link is invalid.");
     if (sameToken(token, event.admin_token)) return { event, role: "admin", actor: "organizer-link" };
     if (sameToken(token, event.display_token)) return { event, role: "display", actor: "projector-link" };
-    const section = await db().prepare("SELECT * FROM fundraiser_sections WHERE event_id = ? AND token = ?")
+    const section = await db(env).prepare("SELECT * FROM fundraiser_sections WHERE event_id = ? AND token = ?")
       .bind(eventId, token).first<SectionRow>();
     if (section) return { event, role: "section", section, actor: "section:" + section.id };
     fail(403, "invalid_link", "This private event link is invalid.");
   }
 
-  const user = requestOwnerId(request);
+  const user = requestOwnerId(request, env.ORGANIZER_KEY);
   if (user && user === event.owner_id) return { event, role: "admin", actor: "owner:" + user };
   fail(403, "event_access_required", "Open the private event link provided by your organizer.");
 }
@@ -179,15 +179,15 @@ const adminEntriesSql = `SELECT p.*, s.label, l.display_name AS leader_name
   FROM fundraiser_pledges p ${sectionJoin}
   LEFT JOIN fundraiser_section_leaders l ON l.id = p.leader_id AND l.section_id = p.section_id AND l.event_id = p.event_id`;
 
-export async function listEvents(request: Request) {
-  const result = await db().prepare(`SELECT id, title, mode, status, created_at AS createdAt
+export async function listEvents(request: Request, env: TrackerEnvironment) {
+  const result = await db(env).prepare(`SELECT id, title, mode, status, created_at AS createdAt
     FROM fundraiser_events WHERE owner_id = ? ORDER BY created_at DESC LIMIT 100`)
-    .bind(owner(request)).all();
+    .bind(owner(request, env)).all();
   return json({ events: result.results, authenticated: true });
 }
 
-export async function createEvent(request: Request) {
-  const user = owner(request);
+export async function createEvent(request: Request, env: TrackerEnvironment) {
+  const user = owner(request, env);
   const input = await body(request);
   const title = trimmed(input.title, "Event name");
   const starting = integer(input.startingCents, "Starting amount", 0, maxCents);
@@ -203,7 +203,7 @@ export async function createEvent(request: Request) {
   const sections = Array.from({ length: count }, (_, i) => ({
     id: crypto.randomUUID(), label: "Section " + (i + 1), token: key(),
   }));
-  const database = db();
+  const database = db(env);
   const statements = [database.prepare(`INSERT INTO fundraiser_events
     (id, owner_id, title, starting_cents, goal_cents, mode, status, admin_token, display_token, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?)`)
@@ -219,15 +219,15 @@ export async function createEvent(request: Request) {
   return json({ eventId, adminToken, displayToken, sections }, 201);
 }
 
-export async function join(request: Request, eventId: string) {
-  const access = await auth(request, eventId);
+export async function join(request: Request, env: TrackerEnvironment, eventId: string) {
+  const access = await auth(request, env, eventId);
   if (access.role !== "section" || !access.section) fail(403, "section_required", "Open your assigned section link to join.");
   const input = await body(request);
   const leaderId = parseLeaderId(input.leaderId);
   const name = trimmed(input.name, "Name", 60);
   if (/[\x00-\x1f\x7f]/.test(name)) fail(400, "invalid_value", "Enter your name on one line.");
 
-  const database = db();
+  const database = db(env);
   const sectionId = access.section.id;
   const result = await database.batch<Fields>([
     database.prepare(`INSERT INTO fundraiser_section_leaders (id, event_id, section_id, display_name, joined_at)
@@ -243,9 +243,9 @@ export async function join(request: Request, eventId: string) {
   return json({ leaderId });
 }
 
-export async function state(request: Request, eventId: string) {
-  const access = await auth(request, eventId);
-  const database = db();
+export async function state(request: Request, env: TrackerEnvironment, eventId: string) {
+  const access = await auth(request, env, eventId);
+  const database = db(env);
   const queries = [
     database.prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId),
     database.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS newCents, COALESCE(SUM(quantity), 0) AS pledgeCount
@@ -267,7 +267,7 @@ export async function state(request: Request, eventId: string) {
       .bind(eventId, access.section.id));
   }
 
-  const result = await database.batch<Fields>(queries);
+  const result = await database.batch<Fields>(queries, "read");
   const event = result[0].results[0] as unknown as EventRow;
   const totals = result[1].results[0] as { newCents: number; pledgeCount: number };
   const data: Fields = {
@@ -294,8 +294,8 @@ export async function state(request: Request, eventId: string) {
   return json(data);
 }
 
-export async function add(request: Request, eventId: string) {
-  const access = await auth(request, eventId);
+export async function add(request: Request, env: TrackerEnvironment, eventId: string) {
+  const access = await auth(request, env, eventId);
   if (access.role === "display") fail(403, "read_only", "The projector is read-only.");
   const input = await body(request);
   const id = trimmed(input.id, "Submission ID", 128);
@@ -308,7 +308,7 @@ export async function add(request: Request, eventId: string) {
   if (input.sectionId !== undefined && input.sectionId !== sectionId) {
     fail(403, "wrong_section", "This link can only submit pledges for its assigned section.");
   }
-  const database = db();
+  const database = db(env);
   const section = await database.prepare("SELECT id FROM fundraiser_sections WHERE id = ? AND event_id = ?").bind(sectionId, eventId).first();
   if (!section) fail(400, "invalid_section", "Choose a section belonging to this event.");
   // Existing clients may still have unidentified entries waiting for confirmation.
@@ -335,8 +335,8 @@ export async function add(request: Request, eventId: string) {
   return json({ entry: entry(row), duplicate }, duplicate ? 200 : 201);
 }
 
-export async function undo(request: Request, eventId: string, pledgeId: string) {
-  const access = await auth(request, eventId);
+export async function undo(request: Request, env: TrackerEnvironment, eventId: string, pledgeId: string) {
+  const access = await auth(request, env, eventId);
   if (access.role === "display") fail(403, "read_only", "The projector is read-only.");
   await body(request, true);
   const sectionGuard = access.section
@@ -344,7 +344,7 @@ export async function undo(request: Request, eventId: string, pledgeId: string) 
     : "";
   const values = [new Date().toISOString(), access.actor, eventId, pledgeId];
   if (access.section) values.push(access.section.id);
-  const database = db();
+  const database = db(env);
   const result = await database.batch([
     database.prepare("UPDATE fundraiser_pledges SET voided_at = ?, voided_by = ? WHERE event_id = ? AND id = ? AND voided_at IS NULL" + sectionGuard)
       .bind(...values),
@@ -356,8 +356,8 @@ export async function undo(request: Request, eventId: string, pledgeId: string) 
   return json({ entry: entry(row), duplicate: result[0].meta.changes === 0 });
 }
 
-export async function update(request: Request, eventId: string) {
-  requireAdmin(await auth(request, eventId));
+export async function update(request: Request, env: TrackerEnvironment, eventId: string) {
+  requireAdmin(await auth(request, env, eventId));
   const input = await body(request);
   const columns: string[] = [];
   const values: (string | number)[] = [];
@@ -374,7 +374,7 @@ export async function update(request: Request, eventId: string) {
   }
   if (!columns.length) fail(400, "no_changes", "There are no changes to save.");
   set("updated_at", new Date().toISOString());
-  const database = db();
+  const database = db(env);
   const result = await database.batch([
     database.prepare("UPDATE fundraiser_events SET " + columns.join(", ") + " WHERE id = ?").bind(...values, eventId),
     database.prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId),
@@ -388,9 +388,9 @@ function csvCell(value: unknown) {
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
-export async function csv(request: Request, eventId: string) {
-  requireAdmin(await auth(request, eventId));
-  const result = await db().prepare(adminEntriesSql + " WHERE p.event_id = ? ORDER BY p.created_at, p.id").bind(eventId).all<PledgeRow>();
+export async function csv(request: Request, env: TrackerEnvironment, eventId: string) {
+  requireAdmin(await auth(request, env, eventId));
+  const result = await db(env).prepare(adminEntriesSql + " WHERE p.event_id = ? ORDER BY p.created_at, p.id").bind(eventId).all<PledgeRow>();
   const header = ["Submission ID", "Section", "Unit amount (USD)", "Multiplier", "Total (USD)", "Recorded at (UTC)", "Recorded by", "Status", "Voided at (UTC)", "Voided by"];
   const rows = result.results.map(row => [
     row.id, row.label, (row.unit_amount_cents / 100).toFixed(2), row.quantity,

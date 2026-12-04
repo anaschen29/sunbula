@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
+import { startVercelTracker } from './vercel-fixture.mjs';
 
 const root = new URL('../', import.meta.url);
 
@@ -40,17 +41,13 @@ async function migrate(runtime) {
   }
 }
 
-test('section check-in, private attribution, and shared pledge totals', async t => {
-  const { runtime, organizerKey } = await startTracker();
-  t.after(() => runtime.dispose());
-  await migrate(runtime);
-
+async function checkSharedLedger(dispatchFetch, organizerKey) {
   function request(path, { method = 'GET', token, organizer = false, body } = {}) {
     const headers = new Headers();
     if (token) headers.set('Authorization', `Bearer ${token}`);
     if (organizer) headers.set('X-Organizer-Key', organizerKey);
     if (body) headers.set('Content-Type', 'application/json');
-    return runtime.dispatchFetch('http://sunbula.test' + path, {
+    return dispatchFetch('http://tracker.test' + path, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -65,6 +62,7 @@ test('section check-in, private attribution, and shared pledge totals', async t 
   }
 
   assert.equal((await request('/api/events')).status, 401);
+  assert.equal((await request('/api/events', { method: 'POST', body: {} })).status, 401);
   const room = await json(request('/api/events', {
     method: 'POST',
     organizer: true,
@@ -84,23 +82,24 @@ test('section check-in, private attribution, and shared pledge totals', async t 
   await join(relief);
   assert.equal((await request(base + '/state')).status, 403);
   const batch = { id: randomUUID(), unitAmountCents: 50_000, quantity: 3, leaderId: lead.leaderId };
+  // An older phone in the second section can submit while the first retries.
+  const legacy = { id: randomUUID(), unitAmountCents: 5_000, quantity: 2 };
   const [original, retry] = await Promise.all([
     json(submit(firstSection.token, batch)),
     json(submit(firstSection.token, batch)),
+    json(submit(secondSection.token, legacy)),
   ]);
   assert.equal(original.entry.id, retry.entry.id);
   assert.deepEqual([original.duplicate, retry.duplicate].sort(), [false, true]);
   assert.equal((await submit(secondSection.token, { ...batch, id: randomUUID() })).status, 403);
 
-  // A queued submission from before name capture still works after an upgrade.
-  const legacy = { id: randomUUID(), unitAmountCents: 5_000, quantity: 2 };
-  await json(submit(secondSection.token, legacy));
   assert.equal((await json(submit(secondSection.token, legacy))).duplicate, true);
 
   const [admin, section, display] = await Promise.all([
     state(room.adminToken), state(firstSection.token), state(room.displayToken),
   ]);
   assert.equal(admin.totals.totalCents, 410_000);
+  assert.deepEqual(admin.sections.map(section => section.totalCents), [150_000, 10_000]);
   assert.equal(display.totals.pledgeCount, 5);
   assert.equal(display.totals.newCents, 160_000);
   assert.deepEqual(admin.sections[0].leaders.map(person => person.name).sort(), [lead.name, relief.name]);
@@ -113,6 +112,7 @@ test('section check-in, private attribution, and shared pledge totals', async t 
     assert.ok(!JSON.stringify(restricted).includes(relief.name));
   }
   assert.deepEqual(display.entries, []);
+  assert.equal((await submit(room.displayToken, batch)).status, 403);
   assert.equal((await request(base + '/export', { token: firstSection.token })).status, 403);
   const csv = await request(base + '/export', { token: room.adminToken });
   assert.equal(csv.status, 200);
@@ -124,4 +124,16 @@ test('section check-in, private attribution, and shared pledge totals', async t 
   assert.equal(final.totals.newCents, 10_000);
   assert.equal(final.totals.totalCents, 260_000);
   assert.equal(final.totals.pledgeCount, 2);
+}
+
+test('Cloudflare D1 shares pledges and restricts section details', async t => {
+  const { runtime, organizerKey } = await startTracker();
+  t.after(() => runtime.dispose());
+  await migrate(runtime);
+  await checkSharedLedger(runtime.dispatchFetch.bind(runtime), organizerKey);
+});
+
+test('Vercel routes share the migrated libSQL ledger across phones and the projector', async t => {
+  const { dispatchFetch, organizerKey } = await startVercelTracker(t);
+  await checkSharedLedger(dispatchFetch, organizerKey);
 });

@@ -1,19 +1,28 @@
-# Sunbula
+# Muslim Center of San Francisco
 
-Sunbula is the live pledge tracker for the Muslim Center of San Francisco. Section leads record pledges on their phones, organizers manage the event, and a separate projector view shows progress toward the goal.
+A live pledge tracker for the Muslim Center of San Francisco. Section leads enter pledges on their phones. The projector shows the room’s progress on a horizontal thermometer against the Golden Gate Bridge. One shared database keeps the totals in sync.
+
+## Host on Vercel
+
+1. Import [this GitHub repository](https://github.com/anaschen29/sunbula) into [a new Vercel project](https://vercel.com/new) and select `main`. Choose a project name such as `mcsf-pledge-room` if available. The repository supplies the build command, output folder, and API routes.
+2. Add [Turso from the Vercel Marketplace](https://vercel.com/marketplace/tursocloud/database). Create a database and connect it to the project’s **Production** environment. The integration supplies `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+3. In **Settings → Environment Variables**, add a private `ORGANIZER_KEY` for **Production**. Generate one locally with `openssl rand -hex 32` and save it for the organizers.
+4. Deploy or redeploy `main` with those three variables in place. The production build creates the database tables and applies future migrations. Open the project’s production URL, enter the organizer key, and create a practice session. Use this same production URL to create the live session and share its links.
+
+If the first import starts a build before the database is connected, complete steps 2 and 3 and redeploy. A fresh database starts with an empty session list. A preview that needs a working backend should use a separate database and organizer key. Run `npm run db:migrate` against that database once before using the preview.
 
 ## Run an event
 
-1. Create a practice or live session. Enter the starting amount, the overall goal, and the number of sections.
-2. Give each section lead their own section link. They enter their name on first use, choose an amount and multiplier, and submit. A shared phone can switch leads.
-3. Use **Open projector** to show the overall total, starting pledges, and pledges collected during the event. The horizontal thermometer moves from cool to warm colors. Organizer access is required to see the section breakdown and the names of leads.
-4. Use the organizer view to correct entries and export the ledger. Undo reverses one complete batch. For example, undoing $500 × 3 removes $1,500.
+1. Set the session’s starting amount, goal, and number of sections.
+2. Send each lead their section link. They enter their name once on that phone, tap a preset or enter a custom amount, choose the multiplier, and submit. The link assigns the section automatically. A shared phone can switch leads.
+3. Open **Open projector** on the computer connected to the screen. It shows the starting amount, pledges added tonight, total raised, and goal. Active screens refresh about once a second. Only the organizer view shows the section breakdown and lead names.
+4. Use the organizer view to correct entries or export the ledger. Undo reverses one complete submission. Undoing $500 × 3 removes $1,500.
 
-A confirmed submission has reached the shared database. Pending batches stay on the sending device and retry with the same ID. Each session has distinct organizer, section, and projector links. Anyone who receives one of these links can use its role, so distribute each link to its intended recipient.
+A confirmed submission has reached the database. Pending submissions stay on the sending phone and retry using their original IDs. Share each organizer, section, or projector link with its intended recipient.
 
-## Run locally
+## Local development
 
-Use Node.js 22.13 or later and npm. Install the locked dependencies, generate a local organizer key, and start the app:
+Use Node.js 24 and npm. The local server uses Wrangler and SQLite and can run without hosted accounts.
 
 ```sh
 npm ci
@@ -21,16 +30,8 @@ node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {rand
 npm run dev
 ```
 
-Open Wrangler’s local URL. Enter the value of `ORGANIZER_KEY` from your own `.dev.vars` in the organizer form. This file is ignored by Git. Local development uses a local SQLite database maintained by Wrangler.
+Open the local URL printed by Wrangler. Use the organizer key saved in your private `.dev.vars` file. Run `npm test` to exercise the ledger and access controls, `npm run typecheck` to check TypeScript, and `npm run build` to compile the frontend.
 
-## Deploy your own copy
+### Existing Cloudflare deployments
 
-The app runs on one Cloudflare Worker with static assets and a D1 database. Its frontend uses React. The browser refreshes active views approximately once per second.
-
-1. Sign in with `npx wrangler login`, then run `npx wrangler d1 create sunbula`.
-2. Replace the placeholder `database_id` in `wrangler.jsonc` with the ID of your database.
-3. Apply the schema with `npx wrangler d1 migrations apply DB --remote`.
-4. Run `npx wrangler secret put ORGANIZER_KEY` and enter a long random key. Keep that key with the organizers. Section and projector links operate independently of the key.
-5. Run `npm run deploy`. Share HTTPS role links from this deployment with volunteers.
-
-Run `npm test` for the pledge ledger and role privacy tests, `npm run typecheck` for TypeScript, and `npm run build` to build the frontend assets.
+The Worker and D1 database remain supported. Set your D1 identifier in `wrangler.jsonc`, apply the schema with `npx wrangler d1 migrations apply DB --remote`, set the organizer secret with `npx wrangler secret put ORGANIZER_KEY`, then run `npm run deploy`.

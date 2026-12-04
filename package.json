@@ -1,22 +1,25 @@
 {
-  "name": "sunbula",
+  "name": "mcsf-pledge-room",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "A shared, mobile-friendly pledge tracker for fundraising events",
   "engines": {
-    "node": ">=22.13.0"
+    "node": "24.x"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "build:vercel": "node scripts/vercel-build.mjs",
+    "db:migrate": "node scripts/migrate.mjs"
   },
   "dependencies": {
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "@libsql/client": "0.18.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20260515.1",
@@ -25,7 +28,8 @@
     "esbuild": "0.28.0",
     "typescript": "5.9.3",
     "wrangler": "4.92.0",
-    "miniflare": "4.20260515.0"
+    "miniflare": "4.20260515.0",
+    "@types/node": "^24.0.0"
   },
   "overrides": {
     "miniflare": {
