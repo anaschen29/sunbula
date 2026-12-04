@@ -124,23 +124,76 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   assert.equal(final.totals.newCents, 10_000);
   assert.equal(final.totals.totalCents, 260_000);
   assert.equal(final.totals.pledgeCount, 2);
-  return { eventId: room.eventId, displayToken: room.displayToken, totals: final.totals };
+  return { room, request, json, totals: final.totals };
+}
+
+// Inspect storage directly to include voided pledges and private check-ins.
+const sessionRowsSql = `SELECT
+  (SELECT COUNT(*) FROM fundraiser_events WHERE id = ?1) +
+  (SELECT COUNT(*) FROM fundraiser_sections WHERE event_id = ?1) +
+  (SELECT COUNT(*) FROM fundraiser_section_leaders WHERE event_id = ?1) +
+  (SELECT COUNT(*) FROM fundraiser_pledges WHERE event_id = ?1) AS records`;
+
+async function checkSessionDeletion({ room, request, json, totals }, countRows) {
+  const base = '/api/events/' + room.eventId;
+  const other = await json(request('/api/events', {
+    method: 'POST', organizer: true,
+    body: { title: 'Live session', startingCents: 0, goalCents: 100_000, sectionCount: 1, mode: 'live' },
+  }));
+  const otherBase = '/api/events/' + other.eventId;
+  const otherLead = { leaderId: randomUUID(), name: 'Live lead' };
+  const otherSection = other.sections[0].token;
+  await json(request(otherBase + '/join', { method: 'POST', token: otherSection, body: otherLead }));
+  await json(request(otherBase + '/pledges', {
+    method: 'POST', token: otherSection,
+    body: { id: randomUUID(), leaderId: otherLead.leaderId, unitAmountCents: 500, quantity: 1 },
+  }));
+  for (const token of [undefined, room.displayToken, room.sections[0].token, other.adminToken]) {
+    assert.equal((await request(base, { method: 'DELETE', token })).status, 403);
+  }
+  assert.deepEqual((await json(request(base + '/state', { token: room.displayToken }))).totals, totals);
+
+  // Closing retains the ledger; deleting removes the event and its dependent rows together.
+  await json(request(base, { method: 'PATCH', token: room.adminToken, body: { status: 'closed' } }));
+  assert.equal(await countRows(room.eventId), 7);
+  assert.deepEqual(await json(request(base, { method: 'DELETE', token: room.adminToken })), { deleted: true });
+  assert.equal(await countRows(room.eventId), 0);
+  for (const token of [room.adminToken, room.displayToken, ...room.sections.map(section => section.token)]) {
+    assert.equal((await request(base + '/state', { token })).status, 404);
+  }
+  assert.equal((await request(base, { method: 'DELETE', organizer: true })).status, 404);
+  assert.equal((await request(base + '/pledges', {
+    method: 'POST', token: room.sections[0].token, body: { id: randomUUID(), unitAmountCents: 500, quantity: 1 },
+  })).status, 404);
+  const listed = await json(request('/api/events', { organizer: true }));
+  assert.deepEqual(listed.events.map(event => event.id), [other.eventId]);
+  const stillOpen = await json(request(otherBase + '/state', { token: other.adminToken }));
+  assert.equal(stillOpen.event.status, 'live');
+  assert.equal(stillOpen.totals.totalCents, 500);
+  assert.equal(stillOpen.entries[0].leaderName, otherLead.name);
+  assert.equal(await countRows(other.eventId), 4);
+
+  assert.deepEqual(await json(request(otherBase, { method: 'DELETE', organizer: true })), { deleted: true });
+  assert.equal(await countRows(other.eventId), 0);
 }
 
 test('Cloudflare D1 shares pledges and restricts section details', async t => {
   const { runtime, organizerKey } = await startTracker();
   t.after(() => runtime.dispose());
   await migrate(runtime);
-  await checkSharedLedger(runtime.dispatchFetch.bind(runtime), organizerKey);
+  const ledger = await checkSharedLedger(runtime.dispatchFetch.bind(runtime), organizerKey);
+  const db = await runtime.getD1Database('DB');
+  await checkSessionDeletion(ledger, id => db.prepare(sessionRowsSql).bind(id).first('records'));
 });
 
 test('Vercel routes share the migrated libSQL ledger across phones and the projector', async t => {
-  const { dispatchFetch, organizerKey, migrate } = await startVercelTracker(t);
+  const { dispatchFetch, organizerKey, migrate, firstValue } = await startVercelTracker(t);
   const ledger = await checkSharedLedger(dispatchFetch, organizerKey);
   await migrate();
-  const state = await dispatchFetch('http://tracker.test/api/events/' + ledger.eventId + '/state?refresh=1', {
-    headers: { Authorization: 'Bearer ' + ledger.displayToken },
+  const state = await dispatchFetch('http://tracker.test/api/events/' + ledger.room.eventId + '/state?refresh=1', {
+    headers: { Authorization: 'Bearer ' + ledger.room.displayToken },
   });
   assert.equal(state.status, 200);
   assert.deepEqual((await state.json()).totals, ledger.totals, 'Redeploying preserves the ledger');
+  await checkSessionDeletion(ledger, id => firstValue(sessionRowsSql, id));
 });

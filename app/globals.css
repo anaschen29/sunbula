@@ -131,6 +131,16 @@ body { margin: 0; min-height: 100vh; }
 .wrap .backdrop { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 18px; background: #162a2280; }
 .wrap .dialog { margin: 0; width: min(100%, 380px); }
 .wrap .dialog p { margin-top: 10px; }
+.wrap .delete-session { color: #863b2c; }
+.wrap .delete-dialog {
+  width: min(100% - 32px, 400px);
+  max-height: calc(100% - 32px);
+  margin: auto;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.wrap .delete-dialog p { margin-top: 10px; }
+.delete-dialog::backdrop { background: #162a2280; }
 @media (max-width: 460px) {
   .wrap .small-head { min-height: 52px; margin-bottom: 15px; }
   .organizer .heading-row { flex-direction: column; align-items: stretch; }

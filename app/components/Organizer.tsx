@@ -1,6 +1,6 @@
 'use client';
-import {useState, type FormEvent} from 'react';
-import {api, dollars, money, requestHeaders, shareLink, time, type Entry, type Route, type Snapshot} from '../../lib/tracker-client';
+import {useRef, useState, type FormEvent} from 'react';
+import {api, ApiError, clearSessionStorage, dollars, money, requestHeaders, shareLink, time, type Entry, type Route, type Snapshot} from '../../lib/tracker-client';
 import {Brand, Connection, Field} from './ui';
 import {HeatMeter} from './HeatMeter';
 
@@ -12,6 +12,8 @@ export default function Organizer({s, route, online, refresh}: Props) {
   const [working, setWorking] = useState(false);
   const [voidTarget, setVoidTarget] = useState<Entry | null>(null);
   const [closePrompt, setClosePrompt] = useState(false);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [deleteError, setDeleteError] = useState('');
   const root = '/api/events/' + s.event.id;
   const token = s.adminToken || route.token;
   const projector = shareLink(s.event.id, 'display', s.displayToken!);
@@ -80,6 +82,23 @@ export default function Organizer({s, route, online, refresh}: Props) {
     finally { setWorking(false); }
   }
 
+  async function deleteSession() {
+    if (working) return;
+    setWorking(true);
+    setDeleteError('');
+    try {
+      await api(root, token, {method: 'DELETE'});
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'event_not_found')) {
+        setDeleteError((err as Error).message);
+        setWorking(false);
+        return;
+      }
+    }
+    clearSessionStorage(s.event.id);
+    window.location.replace('/?deleted=1');
+  }
+
   return <main className="wrap organizer">
     <header className="small-head"><a href="/" aria-label="Muslim Center of San Francisco sessions"><Brand/></a><Connection online={online}/></header>
     <p className="event-name">{status} · Organizer</p>
@@ -143,7 +162,22 @@ export default function Organizer({s, route, online, refresh}: Props) {
         <button className="secondary" onClick={() => setClosePrompt(false)}>Cancel</button>
         <button className="danger" disabled={working} onClick={() => changeSettings({status:'closed'}, 'Session closed.')}>Close entry</button>
       </div></div>}
+      <button className="link-btn delete-session" aria-haspopup="dialog" disabled={working} onClick={() => {
+        setDeleteError('');
+        setClosePrompt(false);
+        deleteDialog.current?.showModal();
+      }}>Delete session</button>
     </details>
+    <dialog ref={deleteDialog} className="panel delete-dialog" aria-labelledby="delete-session-title"
+      aria-describedby="delete-session-description" onCancel={event => { if (working) event.preventDefault(); }}>
+      <h2 id="delete-session-title">Delete “{s.event.title}”?</h2>
+      <p id="delete-session-description">This permanently removes the session, its pledges, sections, and lead names. Its shared links will stop working.</p>
+      {deleteError && <p role="alert" className="notice error">{deleteError}</p>}
+      <div className="actions">
+        <button className="secondary" autoFocus disabled={working} onClick={() => deleteDialog.current?.close()}>Cancel</button>
+        <button className="danger" disabled={working} onClick={deleteSession}>{working ? 'Deleting…' : 'Delete permanently'}</button>
+      </div>
+    </dialog>
     {voidTarget && <div className="backdrop"><section className="dialog panel" role="alertdialog" aria-modal="true" aria-label="Void this batch">
       <h2>Void this batch?</h2><p>Remove {money(voidTarget.totalCents)} from {voidTarget.sectionLabel} and the room total.</p>
       <div className="actions"><button className="secondary" autoFocus onClick={() => setVoidTarget(null)}>Cancel</button>

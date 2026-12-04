@@ -70,6 +70,10 @@ export default function SectionDesk({s, route, online, refresh}: Props) {
             }
           }
         } catch (err) {
+          if (err instanceof ApiError && err.code === 'event_not_found') {
+            if (mounted.current) void refresh();
+            return;
+          }
           if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
             localStorage.setItem(queuePrefix + item.id, JSON.stringify({...item, error: err.message}));
           } else {

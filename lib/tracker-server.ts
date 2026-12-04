@@ -134,6 +134,10 @@ function sameToken(left: string, right: string) {
   return difference === 0;
 }
 
+function eventNotFound(): never {
+  return fail(404, "event_not_found", "This event could not be found.");
+}
+
 function eventView(event: EventRow) {
   return {
     id: event.id, title: event.title, startingCents: event.starting_cents, goalCents: event.goal_cents,
@@ -150,7 +154,7 @@ function entry(row: PledgeRow) {
 
 async function auth(request: Request, env: TrackerEnvironment, eventId: string): Promise<Access> {
   const event = await db(env).prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId).first<EventRow>();
-  if (!event) fail(404, "event_not_found", "This event could not be found.");
+  if (!event) eventNotFound();
 
   const header = request.headers.get("authorization");
   if (header !== null) {
@@ -219,6 +223,21 @@ export async function createEvent(request: Request, env: TrackerEnvironment) {
   return json({ eventId, adminToken, displayToken, sections }, 201);
 }
 
+export async function deleteEvent(request: Request, env: TrackerEnvironment, eventId: string) {
+  requireAdmin(await auth(request, env, eventId));
+  await body(request, true);
+  const database = db(env);
+  // The ledger references both leaders and sections. Remove children first in one transaction.
+  const results = await database.batch([
+    database.prepare("DELETE FROM fundraiser_pledges WHERE event_id = ?").bind(eventId),
+    database.prepare("DELETE FROM fundraiser_section_leaders WHERE event_id = ?").bind(eventId),
+    database.prepare("DELETE FROM fundraiser_sections WHERE event_id = ?").bind(eventId),
+    database.prepare("DELETE FROM fundraiser_events WHERE id = ?").bind(eventId),
+  ]);
+  if (results[3].meta.changes === 0) eventNotFound();
+  return json({ deleted: true });
+}
+
 export async function join(request: Request, env: TrackerEnvironment, eventId: string) {
   const access = await auth(request, env, eventId);
   if (access.role !== "section" || !access.section) fail(403, "section_required", "Open your assigned section link to join.");
@@ -268,7 +287,8 @@ export async function state(request: Request, env: TrackerEnvironment, eventId: 
   }
 
   const result = await database.batch<Fields>(queries, "read");
-  const event = result[0].results[0] as unknown as EventRow;
+  const event = result[0].results[0] as unknown as EventRow | undefined;
+  if (!event) eventNotFound();
   const totals = result[1].results[0] as { newCents: number; pledgeCount: number };
   const data: Fields = {
     role: access.role, event: eventView(event),
@@ -375,11 +395,13 @@ export async function update(request: Request, env: TrackerEnvironment, eventId:
   if (!columns.length) fail(400, "no_changes", "There are no changes to save.");
   set("updated_at", new Date().toISOString());
   const database = db(env);
-  const result = await database.batch([
+  const result = await database.batch<EventRow>([
     database.prepare("UPDATE fundraiser_events SET " + columns.join(", ") + " WHERE id = ?").bind(...values, eventId),
     database.prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId),
   ]);
-  return json({ event: eventView(result[1].results[0] as unknown as EventRow) });
+  const event = result[1].results[0];
+  if (!event) eventNotFound();
+  return json({ event: eventView(event) });
 }
 
 function csvCell(value: unknown) {

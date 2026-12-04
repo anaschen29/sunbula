@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
+import { createClient } from '@libsql/client';
 
 const root = new URL('../', import.meta.url);
 
@@ -70,5 +71,8 @@ export async function startVercelTracker(t) {
     headers: { 'X-Organizer-Key': organizerKey },
   }));
   assert.equal(direct.status, 200, 'The original public API URL also works');
-  return { dispatchFetch, organizerKey, migrate };
+  const db = createClient({ url: environment.TURSO_DATABASE_URL });
+  t.after(() => db.close());
+  const firstValue = async (sql, id) => (await db.execute({ sql, args: [id] })).rows[0][0];
+  return { dispatchFetch, organizerKey, migrate, firstValue };
 }

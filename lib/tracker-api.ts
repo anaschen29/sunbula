@@ -4,6 +4,7 @@ import {
   add,
   createEvent,
   csv,
+  deleteEvent,
   endpoint,
   join,
   listEvents,
@@ -34,8 +35,9 @@ export function handleApi(request: Request, env: TrackerEnvironment, pathname = 
     const [api, resource, eventId, action, pledgeId, command] = path;
     if (api === "api" && resource === "events") {
       if (path.length === 2) return events(request, env);
-      if (eventId && path.length === 3 && request.method === "PATCH") {
-        return update(request, env, eventId);
+      if (eventId && path.length === 3) {
+        if (request.method === "PATCH") return update(request, env, eventId);
+        if (request.method === "DELETE") return deleteEvent(request, env, eventId);
       }
       if (eventId && path.length === 4) {
         if (action === "state" && request.method === "GET") return state(request, env, eventId);

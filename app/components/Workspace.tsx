@@ -14,6 +14,11 @@ export default function Workspace() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [sessionDeleted] = useState(() => new URLSearchParams(window.location.search).get('deleted') === '1');
+
+  useEffect(() => {
+    if (sessionDeleted) window.history.replaceState(null, '', '/');
+  }, [sessionDeleted]);
 
   function showSessions(data: SessionList) {
     setSessions(data.events);
@@ -90,6 +95,7 @@ export default function Workspace() {
         {showCreate ? 'Cancel' : 'New session'}
       </button>}
     </div>
+    {sessionDeleted && <p className="notice" role="status">Session deleted.</p>}
     {access === 'loading' && !error && <p>Loading…</p>}
     {access === 'access-key' && <form className="panel form" onSubmit={unlock}>
       <Field label="Organizer key"><input type="password" value={key} autoComplete="current-password" onChange={e => setKey(e.target.value)} required/></Field>

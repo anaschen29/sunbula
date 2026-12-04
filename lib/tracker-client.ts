@@ -72,6 +72,23 @@ export class ApiError extends Error {
 }
 
 const organizerStorage = 'sunbula:organizer-key';
+export function clearSessionStorage(eventId: string) {
+  const scopes = {
+    localStorage: ['sunbula:lead:', 'sunbula:outbox:', 'mcsf:pending:'],
+    sessionStorage: ['mcsf:access:'],
+  } as const;
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      const storage = window[store];
+      for (const key of Object.keys(storage)) {
+        if (key.split(':', 3)[2] === eventId && scopes[store].some(prefix => key.startsWith(prefix))) {
+          storage.removeItem(key);
+        }
+      }
+    } catch { /* Some browsers disable device storage. */ }
+  }
+}
+
 export function saveOrganizerKey(key: string) {
   sessionStorage.setItem(organizerStorage, key);
 }

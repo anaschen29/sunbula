@@ -1,6 +1,6 @@
 'use client';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {api, ApiError, readRoute, type Route, type Snapshot} from '../lib/tracker-client';
+import {api, ApiError, clearSessionStorage, readRoute, type Route, type Snapshot} from '../lib/tracker-client';
 import Workspace from './components/Workspace';
 import Organizer from './components/Organizer';
 import SectionDesk from './components/SectionDesk';
@@ -12,6 +12,7 @@ function Session({route}: {route: Route}) {
   const [online, setOnline] = useState(true);
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(false);
+  const [missing, setMissing] = useState(false);
   const activeRequest = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
 
@@ -30,6 +31,12 @@ function Session({route}: {route: Route}) {
       })
       .catch(error => {
         if (!mounted.current) return;
+        if (error instanceof ApiError && error.code === 'event_not_found') {
+          clearSessionStorage(route.eventId);
+          setSnapshot(null);
+          setMissing(true);
+          return;
+        }
         const denied = error instanceof ApiError && [400,401,403,404].includes(error.status);
         setOnline(false);
         setLocked(denied);
@@ -43,6 +50,7 @@ function Session({route}: {route: Route}) {
 
   useEffect(() => {
     mounted.current = true;
+    if (missing) return;
     const update = () => { if (document.visibilityState === 'visible') void refresh(); };
     const offline = () => setOnline(false);
     void refresh();
@@ -59,8 +67,11 @@ function Session({route}: {route: Route}) {
       window.removeEventListener('focus', update);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [refresh]);
+  }, [refresh, missing]);
 
+  if (missing) return <StatePanel title="Session unavailable" detail="This session no longer exists.">
+    <a href="/">Organizer home</a>
+  </StatePanel>;
   if (!snapshot) return <StatePanel title={locked ? 'Session unavailable' : error ? 'Waiting for connection' : 'Opening session…'} detail={error}>
     {error && <div className="actions"><button className="primary" onClick={refresh}>Retry</button><a href="/">Organizer home</a></div>}
   </StatePanel>;
