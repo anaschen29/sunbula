@@ -1,0 +1,77 @@
+'use client';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {api, ApiError, readRoute, type Route, type Snapshot} from '../lib/tracker-client';
+import Workspace from './components/Workspace';
+import Organizer from './components/Organizer';
+import SectionDesk from './components/SectionDesk';
+import Projector from './components/Projector';
+import {StatePanel} from './components/ui';
+
+function Session({route}: {route: Route}) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [online, setOnline] = useState(true);
+  const [error, setError] = useState('');
+  const [locked, setLocked] = useState(false);
+  const activeRequest = useRef<Promise<void> | null>(null);
+  const mounted = useRef(true);
+
+  const refresh = useCallback(() => {
+    if (activeRequest.current) return activeRequest.current;
+    const request = api<Snapshot>('/api/events/' + encodeURIComponent(route.eventId) + '/state', route.token)
+      .then(data => {
+        if (!mounted.current) return;
+        if (data.role !== route.view) {
+          throw new ApiError('Open the complete link provided by your organizer.', 403);
+        }
+        setSnapshot(data);
+        setOnline(true);
+        setError('');
+        setLocked(false);
+      })
+      .catch(error => {
+        if (!mounted.current) return;
+        const denied = error instanceof ApiError && [400,401,403,404].includes(error.status);
+        setOnline(false);
+        setLocked(denied);
+        if (denied) setSnapshot(null);
+        setError(denied ? 'Open the complete link provided by your organizer.' : 'Check your connection and try again.');
+      })
+      .finally(() => { activeRequest.current = null; });
+    activeRequest.current = request;
+    return request;
+  }, [route]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const update = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const offline = () => setOnline(false);
+    void refresh();
+    const timer = setInterval(update, 1100);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', offline);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      mounted.current = false;
+      clearInterval(timer);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [refresh]);
+
+  if (!snapshot) return <StatePanel title={locked ? 'Session unavailable' : error ? 'Waiting for connection' : 'Opening session…'} detail={error}>
+    {error && <div className="actions"><button className="primary" onClick={refresh}>Retry</button><a href="/">Organizer home</a></div>}
+  </StatePanel>;
+  if (snapshot.role === 'display') return <Projector snap={snapshot} online={online}/>;
+  if (snapshot.role === 'section') return <SectionDesk key={snapshot.event.id + snapshot.section?.id} s={snapshot} route={route} online={online} refresh={refresh}/>;
+  return <Organizer s={snapshot} route={route} online={online} refresh={refresh}/>;
+}
+
+export default function Home() {
+  const [route, setRoute] = useState<Route | null | undefined>(undefined);
+  useEffect(() => { setRoute(readRoute()); }, []);
+  if (route === undefined) return <StatePanel title="Opening Sunbula…"/>;
+  return route ? <Session route={route}/> : <Workspace/>;
+}

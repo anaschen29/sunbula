@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { Miniflare } from 'miniflare';
+
+const root = new URL('../', import.meta.url);
+
+async function startTracker() {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL('src/worker.ts', root))],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    external: ['cloudflare:workers'],
+  });
+  const organizerKey = randomUUID();
+  const runtime = new Miniflare({
+    modules: true,
+    script: bundle.outputFiles[0].text,
+    compatibilityDate: '2026-05-15',
+    cf: false,
+    d1Databases: ['DB'],
+    bindings: { ORGANIZER_KEY: organizerKey },
+  });
+  return { runtime, organizerKey };
+}
+
+async function migrate(runtime) {
+  const db = await runtime.getD1Database('DB');
+  const directory = new URL('migrations/', root);
+  const files = (await readdir(directory)).filter(file => file.endsWith('.sql')).sort();
+  for (const name of files) {
+    const sql = await readFile(new URL(name, directory), 'utf8');
+    const statements = sql.split('--> statement-breakpoint').map(part => part.trim()).filter(Boolean);
+    await db.batch(statements.map(statement => db.prepare(statement)));
+  }
+}
+
+test('section check-in, private attribution, and shared pledge totals', async t => {
+  const { runtime, organizerKey } = await startTracker();
+  t.after(() => runtime.dispose());
+  await migrate(runtime);
+
+  function request(path, { method = 'GET', token, organizer = false, body } = {}) {
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    if (organizer) headers.set('X-Organizer-Key', organizerKey);
+    if (body) headers.set('Content-Type', 'application/json');
+    return runtime.dispatchFetch('http://sunbula.test' + path, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  async function json(response) {
+    const result = await response;
+    const payload = await result.json();
+    assert.ok(result.ok, `HTTP ${result.status}: ${payload.error || 'Unexpected response'}`);
+    return payload;
+  }
+
+  assert.equal((await request('/api/events')).status, 401);
+  const room = await json(request('/api/events', {
+    method: 'POST',
+    organizer: true,
+    body: { title: 'Rehearsal', startingCents: 250_000, goalCents: 1_000_000, sectionCount: 2, mode: 'practice' },
+  }));
+  const base = '/api/events/' + room.eventId;
+  const [firstSection, secondSection] = room.sections;
+  const lead = { leaderId: randomUUID(), name: 'Rehearsal Lead A' };
+  const relief = { leaderId: randomUUID(), name: 'Rehearsal Lead B' };
+  const submit = (token, body) => request(base + '/pledges', { method: 'POST', token, body });
+  const state = token => json(request(base + '/state', { token }));
+  const join = body => json(request(base + '/join', { method: 'POST', token: firstSection.token, body }));
+  const undo = id => json(request(`${base}/pledges/${id}/void`, { method: 'POST', token: firstSection.token }));
+
+  await join(lead);
+  await join(lead);
+  await join(relief);
+  assert.equal((await request(base + '/state')).status, 403);
+  const batch = { id: randomUUID(), unitAmountCents: 50_000, quantity: 3, leaderId: lead.leaderId };
+  const [original, retry] = await Promise.all([
+    json(submit(firstSection.token, batch)),
+    json(submit(firstSection.token, batch)),
+  ]);
+  assert.equal(original.entry.id, retry.entry.id);
+  assert.deepEqual([original.duplicate, retry.duplicate].sort(), [false, true]);
+  assert.equal((await submit(secondSection.token, { ...batch, id: randomUUID() })).status, 403);
+
+  // A queued submission from before name capture still works after an upgrade.
+  const legacy = { id: randomUUID(), unitAmountCents: 5_000, quantity: 2 };
+  await json(submit(secondSection.token, legacy));
+  assert.equal((await json(submit(secondSection.token, legacy))).duplicate, true);
+
+  const [admin, section, display] = await Promise.all([
+    state(room.adminToken), state(firstSection.token), state(room.displayToken),
+  ]);
+  assert.equal(admin.totals.totalCents, 410_000);
+  assert.equal(display.totals.pledgeCount, 5);
+  assert.equal(display.totals.newCents, 160_000);
+  assert.deepEqual(admin.sections[0].leaders.map(person => person.name).sort(), [lead.name, relief.name]);
+  assert.equal(admin.entries.find(row => row.id === batch.id).leaderName, lead.name);
+  assert.equal(admin.entries.find(row => row.id === legacy.id).leaderName, null);
+  for (const restricted of [section, display]) {
+    assert.equal(restricted.sections, undefined);
+    assert.equal(restricted.adminToken, undefined);
+    assert.ok(!JSON.stringify(restricted).includes(lead.name));
+    assert.ok(!JSON.stringify(restricted).includes(relief.name));
+  }
+  assert.deepEqual(display.entries, []);
+  assert.equal((await request(base + '/export', { token: firstSection.token })).status, 403);
+  const csv = await request(base + '/export', { token: room.adminToken });
+  assert.equal(csv.status, 200);
+  assert.ok((await csv.text()).includes(lead.name));
+
+  await undo(batch.id);
+  await undo(batch.id);
+  const final = await state(room.displayToken);
+  assert.equal(final.totals.newCents, 10_000);
+  assert.equal(final.totals.totalCents, 260_000);
+  assert.equal(final.totals.pledgeCount, 2);
+});

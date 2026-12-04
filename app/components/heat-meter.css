@@ -1,0 +1,86 @@
+.heat-meter {
+  --heat-track: #e2e9e5;
+  --heat-outline: #82958a;
+  --heat-scale: #4c6055;
+  --heat-blue: #4aaff7;
+  --heat-bulb: clamp(1.75rem, 3.4vw, 3.35rem);
+  --heat-tube: clamp(.9rem, 1.85vw, 1.75rem);
+  width: 100%;
+  min-width: 0;
+}
+
+.heat-meter__tube {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--heat-bulb);
+}
+
+.heat-meter__track {
+  position: absolute;
+  inset-inline: calc(var(--heat-bulb) * .55) 0;
+  height: var(--heat-tube);
+  overflow: hidden;
+  border: 1px solid var(--heat-outline);
+  border-radius: 0 99px 99px 0;
+  background: var(--heat-track);
+}
+
+/* Clip a full-width temperature scale so low totals reveal only its cool end. */
+.heat-meter__liquid {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--heat-blue), #55cbb7 29%, #c9d967 50%, #ffc458 67%, #ff9849 83%, #f26c5e);
+  clip-path: inset(0 calc(100% - var(--heat-level)) 0 0);
+  transition: clip-path 500ms ease-out;
+}
+
+.heat-meter__bulb {
+  position: relative;
+  height: var(--heat-bulb);
+  width: var(--heat-bulb);
+  border: 1px solid var(--heat-outline);
+  border-radius: 50%;
+  background: var(--heat-track);
+}
+
+.heat-meter__bulb--filled {
+  background: var(--heat-blue);
+}
+
+.heat-meter__scale {
+  display: flex;
+  justify-content: space-between;
+  margin-inline-start: calc(var(--heat-bulb) * .55);
+  color: var(--heat-scale);
+  font: 500 clamp(.8rem, 1.2vw, 1.15rem)/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-meter__scale span {
+  position: relative;
+  padding-top: .65em;
+}
+
+.heat-meter__scale span::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  height: .4em;
+  border-inline-start: 1px solid currentColor;
+  content: '';
+}
+
+.heat-meter__scale span:first-child::before { inset-inline-start: 0; }
+.heat-meter__scale span:last-child::before { inset-inline-start: auto; inset-inline-end: 0; }
+
+.heat-meter--compact {
+  --heat-bulb: 1.5rem;
+  --heat-tube: .8rem;
+}
+
+.heat-meter--compact .heat-meter__scale { font-size: .78rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .heat-meter__liquid { transition: none; }
+}
