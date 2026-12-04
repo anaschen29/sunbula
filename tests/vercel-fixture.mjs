@@ -29,12 +29,9 @@ export async function startVercelTracker(t) {
     }
   });
 
-  // Redeploying with an initialized database must leave it usable.
   const migrate = () => promisify(execFile)(process.execPath, ['scripts/migrate.mjs'], {
     cwd: root,
-    env: { ...process.env, ...environment },
   });
-  await migrate();
   await migrate();
 
   const config = JSON.parse(await readFile(new URL('vercel.json', root), 'utf8'));
@@ -73,5 +70,5 @@ export async function startVercelTracker(t) {
     headers: { 'X-Organizer-Key': organizerKey },
   }));
   assert.equal(direct.status, 200, 'The original public API URL also works');
-  return { dispatchFetch, organizerKey };
+  return { dispatchFetch, organizerKey, migrate };
 }

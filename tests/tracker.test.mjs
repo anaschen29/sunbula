@@ -124,6 +124,7 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   assert.equal(final.totals.newCents, 10_000);
   assert.equal(final.totals.totalCents, 260_000);
   assert.equal(final.totals.pledgeCount, 2);
+  return { eventId: room.eventId, displayToken: room.displayToken, totals: final.totals };
 }
 
 test('Cloudflare D1 shares pledges and restricts section details', async t => {
@@ -134,6 +135,12 @@ test('Cloudflare D1 shares pledges and restricts section details', async t => {
 });
 
 test('Vercel routes share the migrated libSQL ledger across phones and the projector', async t => {
-  const { dispatchFetch, organizerKey } = await startVercelTracker(t);
-  await checkSharedLedger(dispatchFetch, organizerKey);
+  const { dispatchFetch, organizerKey, migrate } = await startVercelTracker(t);
+  const ledger = await checkSharedLedger(dispatchFetch, organizerKey);
+  await migrate();
+  const state = await dispatchFetch('http://tracker.test/api/events/' + ledger.eventId + '/state?refresh=1', {
+    headers: { Authorization: 'Bearer ' + ledger.displayToken },
+  });
+  assert.equal(state.status, 200);
+  assert.deepEqual((await state.json()).totals, ledger.totals, 'Redeploying preserves the ledger');
 });
