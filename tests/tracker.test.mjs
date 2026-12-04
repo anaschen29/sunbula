@@ -74,6 +74,7 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   const relief = { leaderId: randomUUID(), name: 'Rehearsal Lead B' };
   const submit = (token, body) => request(base + '/pledges', { method: 'POST', token, body });
   const state = token => json(request(base + '/state', { token }));
+  const projector = options => json(request(base + '/projector', options));
   const join = body => json(request(base + '/join', { method: 'POST', token: firstSection.token, body }));
   const undo = id => json(request(`${base}/pledges/${id}/void`, { method: 'POST', token: firstSection.token }));
 
@@ -81,7 +82,13 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   await join(lead);
   await join(relief);
   assert.equal((await request(base + '/state')).status, 403);
+  assert.deepEqual((await projector()).totals, { newCents: 0, pledgeCount: 0, totalCents: 250_000 });
   const batch = { id: randomUUID(), unitAmountCents: 50_000, quantity: 3, leaderId: lead.leaderId };
+  assert.equal((await submit(undefined, batch)).status, 403);
+  assert.equal((await request(base + '/export')).status, 403);
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.ok([404, 405].includes((await request(base + '/projector', { method })).status));
+  }
   // An older phone in the second section can submit while the first retries.
   const legacy = { id: randomUUID(), unitAmountCents: 5_000, quantity: 2 };
   const [original, retry] = await Promise.all([
@@ -102,6 +109,21 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   assert.deepEqual(admin.sections.map(section => section.totalCents), [150_000, 10_000]);
   assert.equal(display.totals.pledgeCount, 5);
   assert.equal(display.totals.newCents, 160_000);
+  // The same shareable screen must stay read-only even in an organizer's browser.
+  for (const credentials of [undefined, { organizer: true }, { token: room.adminToken }, { token: firstSection.token }]) {
+    const { event, serverTime, ...screen } = await projector(credentials);
+    const { createdAt, updatedAt, ...shownEvent } = event;
+    assert.ok(Number.isFinite(Date.parse(serverTime)));
+    assert.equal(createdAt, display.event.createdAt);
+    assert.equal(updatedAt, display.event.updatedAt);
+    assert.deepEqual(shownEvent, {
+      id: room.eventId, title: 'Rehearsal', mode: 'practice', status: 'live',
+      startingCents: 250_000, goalCents: 1_000_000,
+    });
+    assert.deepEqual(screen, {
+      role: 'display', entries: [], totals: { newCents: 160_000, pledgeCount: 5, totalCents: 410_000 },
+    });
+  }
   assert.deepEqual(admin.sections[0].leaders.map(person => person.name).sort(), [lead.name, relief.name]);
   assert.equal(admin.entries.find(row => row.id === batch.id).leaderName, lead.name);
   assert.equal(admin.entries.find(row => row.id === legacy.id).leaderName, null);
@@ -124,6 +146,7 @@ async function checkSharedLedger(dispatchFetch, organizerKey) {
   assert.equal(final.totals.newCents, 10_000);
   assert.equal(final.totals.totalCents, 260_000);
   assert.equal(final.totals.pledgeCount, 2);
+  assert.deepEqual((await projector()).totals, final.totals);
   return { room, request, json, totals: final.totals };
 }
 
@@ -155,9 +178,15 @@ async function checkSessionDeletion({ room, request, json, totals }, countRows) 
 
   // Closing retains the ledger; deleting removes the event and its dependent rows together.
   await json(request(base, { method: 'PATCH', token: room.adminToken, body: { status: 'closed' } }));
+  const closedScreen = await json(request(base + '/projector'));
+  assert.equal(closedScreen.event.status, 'closed');
+  assert.deepEqual(closedScreen.totals, totals);
   assert.equal(await countRows(room.eventId), 7);
   assert.deepEqual(await json(request(base, { method: 'DELETE', token: room.adminToken })), { deleted: true });
   assert.equal(await countRows(room.eventId), 0);
+  const deletedScreen = await request(base + '/projector');
+  assert.equal(deletedScreen.status, 404);
+  assert.equal((await deletedScreen.json()).code, 'event_not_found');
   for (const token of [room.adminToken, room.displayToken, ...room.sections.map(section => section.token)]) {
     assert.equal((await request(base + '/state', { token })).status, 404);
   }

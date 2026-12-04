@@ -138,7 +138,8 @@ function eventNotFound(): never {
   return fail(404, "event_not_found", "This event could not be found.");
 }
 
-function eventView(event: EventRow) {
+type PublicEventRow = Omit<EventRow, "owner_id" | "admin_token" | "display_token">;
+function eventView(event: PublicEventRow) {
   return {
     id: event.id, title: event.title, startingCents: event.starting_cents, goalCents: event.goal_cents,
     mode: event.mode, status: event.status, createdAt: event.created_at, updatedAt: event.updated_at,
@@ -264,9 +265,18 @@ export async function join(request: Request, env: TrackerEnvironment, eventId: s
 
 export async function state(request: Request, env: TrackerEnvironment, eventId: string) {
   const access = await auth(request, env, eventId);
+  return readSnapshot(env, eventId, access);
+}
+
+export function projector(env: TrackerEnvironment, eventId: string) {
+  return readSnapshot(env, eventId, { role: "display" });
+}
+
+async function readSnapshot(env: TrackerEnvironment, eventId: string, access: Access | { role: "display"; section?: never }) {
   const database = db(env);
   const queries = [
-    database.prepare("SELECT * FROM fundraiser_events WHERE id = ?").bind(eventId),
+    database.prepare(`SELECT id, title, starting_cents, goal_cents, status, mode, created_at, updated_at
+      FROM fundraiser_events WHERE id = ?`).bind(eventId),
     database.prepare(`SELECT COALESCE(SUM(total_cents), 0) AS newCents, COALESCE(SUM(quantity), 0) AS pledgeCount
       FROM fundraiser_pledges WHERE event_id = ? AND voided_at IS NULL`).bind(eventId),
   ];
@@ -287,7 +297,7 @@ export async function state(request: Request, env: TrackerEnvironment, eventId: 
   }
 
   const result = await database.batch<Fields>(queries, "read");
-  const event = result[0].results[0] as unknown as EventRow | undefined;
+  const event = result[0].results[0] as unknown as PublicEventRow | undefined;
   if (!event) eventNotFound();
   const totals = result[1].results[0] as { newCents: number; pledgeCount: number };
   const data: Fields = {
@@ -305,8 +315,8 @@ export async function state(request: Request, env: TrackerEnvironment, eventId: 
     }
     data.entries = (result[2].results as unknown as PledgeRow[]).map(row => ({ ...entry(row), leaderName: row.leader_name ?? null }));
     data.sections = result[3].results.map(row => ({ ...row, leaders: leadersBySection.get(String(row.id)) ?? [] }));
-    data.adminToken = event.admin_token;
-    data.displayToken = event.display_token;
+    data.adminToken = access.event.admin_token;
+    data.displayToken = access.event.display_token;
   } else if (access.section) {
     data.section = { id: access.section.id, label: access.section.label };
     data.entries = (result[2].results as unknown as PledgeRow[]).map(entry);

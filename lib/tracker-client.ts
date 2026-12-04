@@ -105,13 +105,17 @@ export function requestHeaders(token = '', initial?: HeadersInit) {
   return headers;
 }
 
-export async function api<T>(path: string, token = '', init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, token: string | null = '', init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const headers = requestHeaders(token, init.headers);
+    // A null token is an explicitly public request, even on an organizer's browser.
+    const headers = token === null ? new Headers(init.headers) : requestHeaders(token, init.headers);
     if (init.body) headers.set('Content-Type', 'application/json');
-    const response = await fetch(path, {...init, cache: 'no-store', signal: controller.signal, headers});
+    const response = await fetch(path, {
+      ...init, credentials: token === null ? 'omit' : init.credentials,
+      cache: 'no-store', signal: controller.signal, headers
+    });
     const result = await response.json().catch(() => ({})) as {error?: string; code?: string};
     if (!response.ok) {
       throw new ApiError(result.error || 'The tracker could not complete this request.', response.status, result.code);
@@ -128,9 +132,17 @@ export async function api<T>(path: string, token = '', init: RequestInit = {}): 
 export function readRoute(): Route | null {
   const params = new URLSearchParams(window.location.search);
   const eventId = params.get('event');
-  if (!eventId) return null;
   const requested = params.get('view');
-  const view: Role = requested === 'section' || requested === 'display' ? requested : 'admin';
+  if (requested === 'display') {
+    // Older projector links carried a token in the fragment. The session URL now suffices.
+    if (new URLSearchParams(window.location.hash.slice(1)).has('key')) {
+      try { window.history.replaceState(null, '', window.location.pathname + window.location.search); }
+      catch { /* The old link still works if the browser restricts history changes. */ }
+    }
+    return {eventId: eventId || '', view: 'display', token: '', sectionId: ''};
+  }
+  if (!eventId) return null;
+  const view: Role = requested === 'section' ? 'section' : 'admin';
   const sectionId = params.get('section') || '';
   const storageKey = ['mcsf:access', eventId, view, sectionId].join(':');
   let token = new URLSearchParams(window.location.hash.slice(1)).get('key') || '';
@@ -145,11 +157,11 @@ export function readRoute(): Route | null {
   return {eventId, view, token, sectionId};
 }
 
-export function shareLink(eventId: string, view: Role, token: string, sectionId = '') {
+export function shareLink(eventId: string, view: Role, token = '', sectionId = '') {
   const url = new URL('/', window.location.origin);
   url.searchParams.set('event', eventId);
   url.searchParams.set('view', view);
   if (sectionId) url.searchParams.set('section', sectionId);
-  url.hash = new URLSearchParams({key: token}).toString();
+  if (view !== 'display') url.hash = new URLSearchParams({key: token}).toString();
   return url.toString();
 }

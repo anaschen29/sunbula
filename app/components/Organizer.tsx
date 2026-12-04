@@ -16,7 +16,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
   const [deleteError, setDeleteError] = useState('');
   const root = '/api/events/' + s.event.id;
   const token = s.adminToken || route.token;
-  const projector = shareLink(s.event.id, 'display', s.displayToken!);
+  const projector = shareLink(s.event.id, 'display');
   const status = s.event.status === 'closed' ? 'Closed' : s.event.mode === 'practice' ? 'Practice' : 'Live event';
 
   async function copy(link: string, label: string) {
@@ -103,7 +103,10 @@ export default function Organizer({s, route, online, refresh}: Props) {
     <header className="small-head"><a href="/" aria-label="Muslim Center of San Francisco sessions"><Brand/></a><Connection online={online}/></header>
     <p className="event-name">{status} · Organizer</p>
     <div className="heading-row"><h1>{s.event.title}</h1>
-      <a className="primary open-projector" href={projector} target="_blank" rel="noreferrer">Open projector</a>
+      <div className="actions projector-actions">
+        <a className="primary open-projector" href={projector} target="_blank" rel="noreferrer">Open projector</a>
+        <button className="secondary" onClick={() => copy(projector, 'Projector link')}>Copy projector link</button>
+      </div>
     </div>
     <section className="total-panel panel" aria-label="Pledge totals">
       <div className="total-head">
@@ -152,7 +155,6 @@ export default function Organizer({s, route, online, refresh}: Props) {
       </form>
       <div className="actions">
         <button className="secondary" onClick={() => copy(shareLink(s.event.id, 'admin', token), 'Organizer link')}>Copy organizer link</button>
-        <button className="secondary" onClick={() => copy(projector, 'Projector link')}>Copy projector link</button>
         <button className="link-btn" disabled={working} onClick={() => {
           if (s.event.status === 'closed') void changeSettings({status:'live'}, 'Session reopened.');
           else setClosePrompt(true);

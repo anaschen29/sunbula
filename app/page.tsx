@@ -18,7 +18,9 @@ function Session({route}: {route: Route}) {
 
   const refresh = useCallback(() => {
     if (activeRequest.current) return activeRequest.current;
-    const request = api<Snapshot>('/api/events/' + encodeURIComponent(route.eventId) + '/state', route.token)
+    const display = route.view === 'display';
+    const path = '/api/events/' + encodeURIComponent(route.eventId) + (display ? '/projector' : '/state');
+    const request = api<Snapshot>(path, display ? null : route.token)
       .then(data => {
         if (!mounted.current) return;
         if (data.role !== route.view) {
@@ -70,10 +72,11 @@ function Session({route}: {route: Route}) {
   }, [refresh, missing]);
 
   if (missing) return <StatePanel title="Session unavailable" detail="This session no longer exists.">
-    <a href="/">Organizer home</a>
+    {route.view !== 'display' && <a href="/">Organizer home</a>}
   </StatePanel>;
   if (!snapshot) return <StatePanel title={locked ? 'Session unavailable' : error ? 'Waiting for connection' : 'Opening session…'} detail={error}>
-    {error && <div className="actions"><button className="primary" onClick={refresh}>Retry</button><a href="/">Organizer home</a></div>}
+    {error && <div className="actions"><button className="primary" onClick={refresh}>Retry</button>
+      {route.view !== 'display' && <a href="/">Organizer home</a>}</div>}
   </StatePanel>;
   if (snapshot.role === 'display') return <Projector snap={snapshot} online={online}/>;
   if (snapshot.role === 'section') return <SectionDesk key={snapshot.event.id + snapshot.section?.id} s={snapshot} route={route} online={online} refresh={refresh}/>;
@@ -84,5 +87,8 @@ export default function Home() {
   const [route, setRoute] = useState<Route | null | undefined>(undefined);
   useEffect(() => { setRoute(readRoute()); }, []);
   if (route === undefined) return <StatePanel title="Opening pledge tracker…"/>;
+  if (route?.view === 'display' && !route.eventId) {
+    return <StatePanel title="Projector link needed" detail="Ask the organizer to open the session and choose Copy projector link."/>;
+  }
   return route ? <Session route={route}/> : <Workspace/>;
 }

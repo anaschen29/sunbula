@@ -8,6 +8,7 @@ import {
   endpoint,
   join,
   listEvents,
+  projector,
   state,
   undo,
   update,
@@ -40,6 +41,7 @@ export function handleApi(request: Request, env: TrackerEnvironment, pathname = 
         if (request.method === "DELETE") return deleteEvent(request, env, eventId);
       }
       if (eventId && path.length === 4) {
+        if (action === "projector" && request.method === "GET") return projector(env, eventId);
         if (action === "state" && request.method === "GET") return state(request, env, eventId);
         if (action === "export" && request.method === "GET") return csv(request, env, eventId);
         if (action === "join" && request.method === "POST") return join(request, env, eventId);

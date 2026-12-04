@@ -15,7 +15,7 @@ If the first import starts a build before the database is connected, complete st
 
 1. Set the session’s starting amount, goal, and number of sections.
 2. Send each lead their section link. They enter their name once on that phone, tap a preset or enter a custom amount, choose the multiplier, and submit. The link assigns the section automatically. A shared phone can switch leads.
-3. Open **Open projector** on the computer connected to the screen. It shows the starting amount, pledges added tonight, total raised, and goal. Active screens refresh about once a second. Only the organizer view shows the section breakdown and lead names.
+3. Choose **Copy projector link** and send it to the person running the slides. Anyone with that session link can open or bookmark the read-only thermometer without signing in. Choose **Open projector** to show it on the same computer. It shows the starting amount, pledges added tonight, total raised, and goal. Active screens refresh about once a second. Only the organizer view shows the section breakdown and lead names.
 4. Use the organizer view to correct entries or export the ledger. Undo reverses one complete submission. Undoing $500 × 3 removes $1,500.
 5. To permanently remove a session, open **Session settings → Delete session** and confirm. This removes its pledges, sections, and lead check-ins from the tracker and disables its shared links. Use **Close session** to stop entries and keep the ledger.
 
