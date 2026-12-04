@@ -54,7 +54,7 @@
 }
 
 .projector__brand img {
-  width: clamp(1.9rem, 3vw, 2.8rem);
+  width: clamp(2.25rem, 3.6vw, 3.75rem);
   height: auto;
   flex: none;
 }

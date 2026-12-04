@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 export const organizationName = 'Muslim Center of San Francisco';
 
 export function Brand({className = 'brand'}: {className?: string}) {
-  return <span className={className}><img src="/favicon.svg" alt="" width="32" height="32"/><span>{organizationName}</span></span>;
+  return <span className={className}><img src="/mcsf-logo.svg" alt="" width="40" height="40"/><span>{organizationName}</span></span>;
 }
 
 export function Connection({online}: {online: boolean}) {
