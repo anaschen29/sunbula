@@ -144,6 +144,9 @@ body { margin: 0; min-height: 100vh; }
   overflow-wrap: anywhere;
 }
 .wrap .delete-dialog p { margin-top: 10px; }
+.wrap .online-pledges { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+.wrap .online-pledges-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 630; cursor: pointer; }
+.wrap .online-pledges-switch input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--green); }
 .delete-dialog::backdrop { background: #162a2280; }
 @media (max-width: 460px) {
   .wrap .small-head { min-height: 52px; margin-bottom: 15px; }

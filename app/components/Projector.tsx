@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type CSSProperties } from 'react';
-import { money, type Snapshot } from '../../lib/tracker-client';
+import { money, shareLink, type Snapshot } from '../../lib/tracker-client';
+import { QRCodeSVG } from 'qrcode.react';
 import { HeatMeter } from './HeatMeter';
 import { Brand } from './ui';
 import './projector.css';
@@ -18,6 +19,7 @@ export default function Projector({ snap, online }: { snap: Snapshot; online: bo
   const percent = event.goalCents > 0 ? Math.floor((100 * totals.totalCents) / event.goalCents) : 0;
   const sessionLabel = event.status === 'closed' ? 'Final total' : 'Live total';
   const fullScreenLabel = fullScreen ? 'Exit full screen' : 'Enter full screen';
+  const acceptingPledges = event.onlinePledgesEnabled && event.status === 'live';
 
   useEffect(() => {
     function update() {
@@ -65,12 +67,20 @@ export default function Projector({ snap, online }: { snap: Snapshot; online: bo
       </header>
 
       <section className="projector__body" aria-label="Fundraiser progress">
-        <div className="projector__heading">
-          <p className="projector__event">{event.title}</p>
-          <h1>Total pledged</h1>
-          <p className="projector__total" style={amountStyle(totals.totalCents)}>
-            {money(totals.totalCents)}
-          </p>
+        <div className={'projector__intro' + (acceptingPledges ? ' projector__intro--audience' : '')}>
+          <div className="projector__heading">
+            <p className="projector__event">{event.title}</p>
+            <h1>Total pledged</h1>
+            <p className="projector__total" style={amountStyle(totals.totalCents)}>
+              {money(totals.totalCents)}
+            </p>
+          </div>
+          {acceptingPledges && <a className="projector__pledge" href={shareLink(event.id, 'audience')}
+            target="_blank" rel="noreferrer" aria-label="Open the online pledge form">
+            <QRCodeSVG value={shareLink(event.id, 'audience')} size={256} marginSize={4} level="M"
+              fgColor="#12352c" bgColor="#ffffff" title="Scan to pledge"/>
+            <span>Scan to pledge</span>
+          </a>}
         </div>
 
         <div className="projector__meter">

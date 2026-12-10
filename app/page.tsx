@@ -5,6 +5,7 @@ import Workspace from './components/Workspace';
 import Organizer from './components/Organizer';
 import SectionDesk from './components/SectionDesk';
 import Projector from './components/Projector';
+import AudiencePledge from './components/AudiencePledge';
 import {StatePanel} from './components/ui';
 
 function Session({route}: {route: Route}) {
@@ -87,6 +88,10 @@ export default function Home() {
   const [route, setRoute] = useState<Route | null | undefined>(undefined);
   useEffect(() => { setRoute(readRoute()); }, []);
   if (route === undefined) return <StatePanel title="Opening pledge tracker…"/>;
+  if (route?.view === 'audience') {
+    if (!route.eventId) return <StatePanel title="Pledge link needed" detail="Open the link shared by the organizers to pledge to their event."/>;
+    return <AudiencePledge key={route.eventId} eventId={route.eventId}/>;
+  }
   if (route?.view === 'display' && !route.eventId) {
     return <StatePanel title="Projector link needed" detail="Ask the organizer to open the session and choose Copy projector link."/>;
   }

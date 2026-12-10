@@ -17,6 +17,9 @@ export default function Organizer({s, route, online, refresh}: Props) {
   const root = '/api/events/' + s.event.id;
   const token = s.adminToken || route.token;
   const projector = shareLink(s.event.id, 'display');
+  const audienceLink = shareLink(s.event.id, 'audience');
+  const onlinePledgesEnabled = !!s.event.onlinePledgesEnabled;
+  const acceptingOnlinePledges = onlinePledgesEnabled && s.event.status === 'live';
   const status = s.event.status === 'closed' ? 'Closed' : s.event.mode === 'practice' ? 'Practice' : 'Live event';
 
   async function copy(link: string, label: string) {
@@ -62,7 +65,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
       await api(root + '/pledges/' + voidTarget.id + '/void', token, {method: 'POST'});
       await refresh();
       setVoidTarget(null);
-      setMessage('Batch voided.');
+      setMessage(voidTarget.sectionKind === 'audience' ? 'Pledge removed from the total.' : 'Batch voided.');
     } catch (err) { setMessage((err as Error).message); }
     finally { setWorking(false); }
   }
@@ -123,13 +126,16 @@ export default function Organizer({s, route, online, refresh}: Props) {
     {manualLink && <input aria-label="Link to copy" readOnly value={manualLink} onFocus={event => event.target.select()}/>}
     <section className="panel section-list"><h2>Sections</h2>
       {(s.sections || []).map(section => {
-        const link = shareLink(s.event.id, 'section', section.token, section.id);
+        const isAudience = section.kind === 'audience';
+        const link = isAudience ? audienceLink : shareLink(s.event.id, 'section', section.token || '', section.id);
         return <div className="section-row" key={section.id}>
-          <div className="section-info"><a href={link} target="_blank" rel="noreferrer">{section.label}</a>
-            <small>{section.leaders?.length ? section.leaders.map(lead => lead.name).join(', ') : 'No leads checked in'}</small>
+          <div className="section-info">{isAudience ? <strong>{section.label}</strong> : <a href={link} target="_blank" rel="noreferrer">{section.label}</a>}
+            <small>{isAudience ? (acceptingOnlinePledges ? 'Online pledges open' : 'Online pledges closed')
+              : section.leaders?.length ? section.leaders.map(lead => lead.name).join(', ') : 'No leads checked in'}</small>
           </div>
           <strong>{money(section.totalCents)}</strong>
-          <button className="secondary copy" onClick={() => copy(link, section.label + ' link')}>Copy link</button>
+          <button className="secondary copy" disabled={isAudience && !acceptingOnlinePledges}
+            onClick={() => copy(link, section.label + ' link')}>Copy link</button>
         </div>;
       })}
     </section>
@@ -138,10 +144,12 @@ export default function Organizer({s, route, online, refresh}: Props) {
       {!s.entries.length && <p className="hint">No entries yet.</p>}
       {s.entries.map(entry => <div key={entry.id} className="data-row">
         <div><strong>{money(entry.totalCents)}</strong>
-          <small>{entry.sectionLabel}{entry.leaderName && ' · ' + entry.leaderName} · {time(entry.createdAt)}</small>
-          <small>{money(entry.unitAmountCents)} × {entry.quantity}</small>
+          <small>{entry.sectionLabel}{(entry.donorName || entry.leaderName) && ' · ' + (entry.donorName || entry.leaderName)} · {time(entry.createdAt)}</small>
+          {entry.donorEmail && <small>{entry.donorEmail}</small>}
+          {entry.sectionKind !== 'audience' && <small>{money(entry.unitAmountCents)} × {entry.quantity}</small>}
         </div>
-        {entry.voidedAt ? <span>Voided</span> : <button className="link-btn" onClick={() => setVoidTarget(entry)}>Void batch</button>}
+        {entry.voidedAt ? <span>{entry.sectionKind === 'audience' ? 'Removed' : 'Voided'}</span>
+          : <button className="link-btn" onClick={() => setVoidTarget(entry)}>{entry.sectionKind === 'audience' ? 'Remove pledge' : 'Void batch'}</button>}
       </div>)}
     </details>
     <details className="panel disclosure"><summary>Session settings</summary>
@@ -153,6 +161,21 @@ export default function Organizer({s, route, online, refresh}: Props) {
         </div>
         <button className="primary" disabled={working}>Save settings</button>
       </form>
+      <section className="online-pledges" aria-label="Online pledges">
+        <label className="online-pledges-switch">
+          <input type="checkbox" role="switch" checked={onlinePledgesEnabled} disabled={working}
+            onChange={event => changeSettings({onlinePledgesEnabled: event.target.checked},
+              event.target.checked ? 'Online pledges enabled.' : 'Online pledges turned off.')}/>
+          <span>Allow online pledges</span>
+        </label>
+        <p className="hint">{onlinePledgesEnabled
+          ? 'Audience pledges count toward the total. Names and emails are visible to organizers.'
+          : 'Turn on a public pledge form and show its QR code on the projector.'}</p>
+        {acceptingOnlinePledges && <div className="actions">
+          <button className="secondary" onClick={() => copy(audienceLink, 'Pledge link')}>Copy pledge link</button>
+          <a href={audienceLink} target="_blank" rel="noreferrer">Open pledge form</a>
+        </div>}
+      </section>
       <div className="actions">
         <button className="secondary" onClick={() => copy(shareLink(s.event.id, 'admin', token), 'Organizer link')}>Copy organizer link</button>
         <button className="link-btn" disabled={working} onClick={() => {
@@ -180,10 +203,12 @@ export default function Organizer({s, route, online, refresh}: Props) {
         <button className="danger" disabled={working} onClick={deleteSession}>{working ? 'Deleting…' : 'Delete permanently'}</button>
       </div>
     </dialog>
-    {voidTarget && <div className="backdrop"><section className="dialog panel" role="alertdialog" aria-modal="true" aria-label="Void this batch">
-      <h2>Void this batch?</h2><p>Remove {money(voidTarget.totalCents)} from {voidTarget.sectionLabel} and the room total.</p>
+    {voidTarget && <div className="backdrop"><section className="dialog panel" role="alertdialog" aria-modal="true"
+      aria-label={voidTarget.sectionKind === 'audience' ? 'Remove this pledge' : 'Void this batch'}>
+      <h2>{voidTarget.sectionKind === 'audience' ? 'Remove this pledge?' : 'Void this batch?'}</h2>
+      <p>Remove {money(voidTarget.totalCents)}{voidTarget.donorName && ' pledged by ' + voidTarget.donorName} from {voidTarget.sectionLabel} and the room total.</p>
       <div className="actions"><button className="secondary" autoFocus onClick={() => setVoidTarget(null)}>Cancel</button>
-        <button className="danger" disabled={working} onClick={voidEntry}>Void batch</button></div>
+        <button className="danger" disabled={working} onClick={voidEntry}>{voidTarget.sectionKind === 'audience' ? 'Remove pledge' : 'Void batch'}</button></div>
     </section></div>}
   </main>;
 }

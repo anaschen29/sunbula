@@ -2,6 +2,8 @@ import type { TrackerEnvironment } from "./tracker-database.js";
 import { requestOwnerId } from "./tracker-identity.js";
 import {
   add,
+  addAudiencePledge,
+  audience,
   createEvent,
   csv,
   deleteEvent,
@@ -41,6 +43,8 @@ export function handleApi(request: Request, env: TrackerEnvironment, pathname = 
         if (request.method === "DELETE") return deleteEvent(request, env, eventId);
       }
       if (eventId && path.length === 4) {
+        if (action === "audience" && request.method === "GET") return audience(env, eventId);
+        if (action === "audience" && request.method === "POST") return addAudiencePledge(request, env, eventId);
         if (action === "projector" && request.method === "GET") return projector(env, eventId);
         if (action === "state" && request.method === "GET") return state(request, env, eventId);
         if (action === "export" && request.method === "GET") return csv(request, env, eventId);

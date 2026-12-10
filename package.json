@@ -19,7 +19,8 @@
   "dependencies": {
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "@libsql/client": "0.18.0"
+    "@libsql/client": "0.18.0",
+    "qrcode.react": "4.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "4.20260515.1",

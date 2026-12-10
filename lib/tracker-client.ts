@@ -7,6 +7,7 @@ export type TrackerEvent = {
   mode: 'live' | 'practice';
   status: 'live' | 'closed';
   createdAt: string;
+  onlinePledgesEnabled?: boolean;
 };
 export type Entry = {
   id: string;
@@ -18,11 +19,15 @@ export type Entry = {
   createdAt: string;
   voidedAt: string | null;
   leaderName?: string | null;
+  sectionKind?: 'room' | 'audience';
+  donorName?: string | null;
+  donorEmail?: string | null;
 };
 export type Section = {
   id: string;
   label: string;
-  token: string;
+  token: string | null;
+  kind?: 'room' | 'audience';
   totalCents: number;
   pledgeCount: number;
   leaders?: {name: string}[];
@@ -37,7 +42,7 @@ export type Snapshot = {
   adminToken?: string;
   displayToken?: string;
 };
-export type Route = {eventId: string; view: Role; token: string; sectionId: string};
+export type Route = {eventId: string; view: Role | 'audience'; token: string; sectionId: string};
 export type Pending = {
   id: string;
   unitAmountCents: number;
@@ -75,7 +80,7 @@ const organizerStorage = 'sunbula:organizer-key';
 export function clearSessionStorage(eventId: string) {
   const scopes = {
     localStorage: ['sunbula:lead:', 'sunbula:outbox:', 'mcsf:pending:'],
-    sessionStorage: ['mcsf:access:'],
+    sessionStorage: ['mcsf:access:', 'mcsf:audience:'],
   } as const;
   for (const store of ['localStorage', 'sessionStorage'] as const) {
     try {
@@ -133,13 +138,13 @@ export function readRoute(): Route | null {
   const params = new URLSearchParams(window.location.search);
   const eventId = params.get('event');
   const requested = params.get('view');
-  if (requested === 'display') {
+  if (requested === 'display' || requested === 'audience') {
     // Older projector links carried a token in the fragment. The session URL now suffices.
     if (new URLSearchParams(window.location.hash.slice(1)).has('key')) {
       try { window.history.replaceState(null, '', window.location.pathname + window.location.search); }
       catch { /* The old link still works if the browser restricts history changes. */ }
     }
-    return {eventId: eventId || '', view: 'display', token: '', sectionId: ''};
+    return {eventId: eventId || '', view: requested, token: '', sectionId: ''};
   }
   if (!eventId) return null;
   const view: Role = requested === 'section' ? 'section' : 'admin';
@@ -157,11 +162,11 @@ export function readRoute(): Route | null {
   return {eventId, view, token, sectionId};
 }
 
-export function shareLink(eventId: string, view: Role, token = '', sectionId = '') {
+export function shareLink(eventId: string, view: Route['view'], token = '', sectionId = '') {
   const url = new URL('/', window.location.origin);
   url.searchParams.set('event', eventId);
   url.searchParams.set('view', view);
   if (sectionId) url.searchParams.set('section', sectionId);
-  if (view !== 'display') url.hash = new URLSearchParams({key: token}).toString();
+  if (view === 'admin' || view === 'section') url.hash = new URLSearchParams({key: token}).toString();
   return url.toString();
 }

@@ -21,6 +21,16 @@ If the first import starts a build before the database is connected, complete st
 
 A confirmed submission has reached the database. Pending submissions stay on the sending phone and retry using their original IDs. Share each organizer, section, or projector link with its intended recipient.
 
+## Online pledges
+
+Online pledges start turned off for each session. In the organizer view, open **Session settings → Allow online pledges** to enable them. The projector displays a **Scan to pledge** QR code, and **Copy pledge link** lets you share the same form with people watching remotely. Guests do not need the organizer key.
+
+The mobile form requires a name and pledge amount; email is optional. Each confirmed pledge immediately joins the session’s shared ledger under **Audience** and appears in the total on the next screen refresh. Names and emails are visible only in the organizer view and its CSV export. The form records a pledge; it does not collect payment.
+
+Turn **Allow online pledges** off to stop new submissions and hide the QR code. Previously recorded pledges stay in the total. Closing the session also stops online pledges. In **Recent entries**, choose **Remove pledge** and confirm to subtract an audience pledge from the total. The private ledger retains it as **Removed**; deleting the entire session permanently removes its audience data too.
+
+The form saves the current submission on that browser tab. If the connection fails after submitting, **Retry pledge** checks the same submission without counting it twice. After confirmation, **Make another pledge** starts a separate pledge.
+
 ## Local development
 
 Use Node.js 24 and npm. The local server uses Wrangler and SQLite and can run without hosted accounts.
