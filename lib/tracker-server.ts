@@ -28,6 +28,7 @@ type PledgeRow = {
   leader_name?: string | null;
   donor_name: string | null;
   donor_email: string | null;
+  donor_phone: string | null;
   section_kind: "room" | "audience";
   created_at: string;
   created_by: string;
@@ -295,43 +296,63 @@ export async function addAudiencePledge(request: Request, env: TrackerEnvironmen
   const id = trimmed(input.id, "Submission ID", 128);
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(id)) fail(400, "invalid_value", "The submission ID is invalid.");
   const amount = integer(input.amountCents, "Pledge amount", 1, maxCents);
-  const name = trimmed(input.name, "Name");
-  if (/[\x00-\x1f\x7f]/.test(name)) fail(400, "invalid_value", "Enter your name on one line.");
+  const name = trimmed(input.name, "Full name");
+  if (/[\x00-\x1f\x7f]/.test(name)) fail(400, "invalid_value", "Enter your full name on one line.");
   let email: string | null = null;
   if (input.email !== undefined && input.email !== null && input.email !== "") {
     email = trimmed(input.email, "Email", 254);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[\x00-\x1f\x7f]/.test(email)) {
-      fail(400, "invalid_value", "Enter a valid email address or leave it blank.");
+      fail(400, "invalid_value", "Enter a valid email address.");
     }
   }
 
   const database = db(env);
+  const missingPhone = input.phone == null || (typeof input.phone === "string" && !input.phone.trim());
+  if (missingPhone) {
+    // Older forms may retry a pledge that was recorded before phone numbers were required.
+    // Acknowledge only the unchanged saved pledge; this path never creates or updates a row.
+    const previous = await database.prepare(entriesSql + " WHERE p.event_id = ? AND p.id = ?")
+      .bind(eventId, id).first<PledgeRow>();
+    if (previous && previous.donor_phone === null) {
+      return audienceReceipt(previous, { amount, name, email, phone: null }, true);
+    }
+  }
+  if (email === null) fail(400, "invalid_value", "Enter your email address.");
+  const phone = trimmed(input.phone, "Phone number", 40);
+  const phoneDigits = phone.replace(/\D/g, "");
+  if (!/^\+?[0-9 ().-]+$/.test(phone) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+    fail(400, "invalid_value", "Enter a valid phone number with 7 to 15 digits.");
+  }
+
   // Availability and the insert share one transaction, so closing the form wins over later writes.
   const result = await database.batch<Fields>([
     database.prepare(`INSERT INTO fundraiser_pledges
-      (id, event_id, section_id, unit_amount_cents, quantity, total_cents, created_at, created_by, donor_name, donor_email)
-      SELECT ?, e.id, s.id, ?, 1, ?, ?, 'audience', ?, ?
+      (id, event_id, section_id, unit_amount_cents, quantity, total_cents, created_at, created_by, donor_name, donor_email, donor_phone)
+      SELECT ?, e.id, s.id, ?, 1, ?, ?, 'audience', ?, ?, ?
       FROM fundraiser_events e JOIN fundraiser_sections s ON s.event_id = e.id AND s.kind = 'audience'
       WHERE e.id = ? AND e.status = 'live' AND e.online_pledges_enabled = 1
       ON CONFLICT(event_id, id) DO NOTHING`)
-      .bind(id, amount, amount, new Date().toISOString(), name, email, eventId),
+      .bind(id, amount, amount, new Date().toISOString(), name, email, phone, eventId),
     database.prepare(entriesSql + " WHERE p.event_id = ? AND p.id = ?").bind(eventId, id),
     database.prepare("SELECT status, online_pledges_enabled FROM fundraiser_events WHERE id = ?").bind(eventId),
   ]);
   const row = result[1].results[0] as unknown as PledgeRow | undefined;
   if (row) {
-    if (row.section_kind !== "audience" || row.created_by !== "audience" || row.total_cents !== amount ||
-        row.quantity !== 1 || row.donor_name !== name || row.donor_email !== email) {
-      fail(409, "submission_conflict", "This submission ID belongs to another pledge.");
-    }
-    if (row.voided_at) fail(409, "pledge_removed", "The organizer has removed this pledge from the total.");
-    const duplicate = result[0].meta.changes === 0;
-    return json({ id: row.id, amountCents: row.total_cents, duplicate }, duplicate ? 200 : 201);
+    return audienceReceipt(row, { amount, name, email, phone }, result[0].meta.changes === 0);
   }
   const event = result[2].results[0];
   if (!event) eventNotFound();
   if (event.status === "closed") fail(409, "event_closed", "This session has closed.");
   fail(409, "online_pledges_disabled", "Online pledging is currently turned off for this session.");
+}
+
+function audienceReceipt(row: PledgeRow, expected: { amount: number; name: string; email: string | null; phone: string | null }, duplicate: boolean) {
+  if (row.section_kind !== "audience" || row.created_by !== "audience" || row.total_cents !== expected.amount ||
+      row.quantity !== 1 || row.donor_name !== expected.name || row.donor_email !== expected.email || row.donor_phone !== expected.phone) {
+    fail(409, "submission_conflict", "This submission ID belongs to another pledge.");
+  }
+  if (row.voided_at) fail(409, "pledge_removed", "The organizer has removed this pledge from the total.");
+  return json({ id: row.id, amountCents: row.total_cents, duplicate }, duplicate ? 200 : 201);
 }
 
 async function readSnapshot(env: TrackerEnvironment, eventId: string, access: Access | { role: "display"; section?: never }) {
@@ -378,7 +399,7 @@ async function readSnapshot(env: TrackerEnvironment, eventId: string, access: Ac
     }
     data.entries = (result[2].results as unknown as PledgeRow[]).map(row => ({
       ...entry(row), leaderName: row.leader_name ?? null, sectionKind: row.section_kind,
-      donorName: row.donor_name, donorEmail: row.donor_email,
+      donorName: row.donor_name, donorEmail: row.donor_email, donorPhone: row.donor_phone,
     }));
     data.sections = result[3].results.map(row => ({ ...row, leaders: leadersBySection.get(String(row.id)) ?? [] }));
     data.adminToken = access.event.admin_token;
@@ -502,11 +523,11 @@ function csvCell(value: unknown) {
 export async function csv(request: Request, env: TrackerEnvironment, eventId: string) {
   requireAdmin(await auth(request, env, eventId));
   const result = await db(env).prepare(adminEntriesSql + " WHERE p.event_id = ? ORDER BY p.created_at, p.id").bind(eventId).all<PledgeRow>();
-  const header = ["Submission ID", "Section", "Unit amount (USD)", "Multiplier", "Total (USD)", "Recorded at (UTC)", "Recorded by", "Status", "Voided at (UTC)", "Voided by", "Donor name", "Donor email"];
+  const header = ["Submission ID", "Section", "Unit amount (USD)", "Multiplier", "Total (USD)", "Recorded at (UTC)", "Recorded by", "Status", "Voided at (UTC)", "Voided by", "Donor name", "Donor email", "Donor phone"];
   const rows = result.results.map(row => [
     row.id, row.label, (row.unit_amount_cents / 100).toFixed(2), row.quantity,
     (row.total_cents / 100).toFixed(2), row.created_at, row.leader_name ?? row.created_by,
-    row.voided_at ? "Voided" : "Recorded", row.voided_at, row.voided_by, row.donor_name, row.donor_email,
+    row.voided_at ? "Voided" : "Recorded", row.voided_at, row.voided_by, row.donor_name, row.donor_email, row.donor_phone,
   ]);
   return new Response("\uFEFF" + [header, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n", {
     headers: {

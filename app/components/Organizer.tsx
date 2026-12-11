@@ -146,6 +146,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
         <div><strong>{money(entry.totalCents)}</strong>
           <small>{entry.sectionLabel}{(entry.donorName || entry.leaderName) && ' · ' + (entry.donorName || entry.leaderName)} · {time(entry.createdAt)}</small>
           {entry.donorEmail && <small>{entry.donorEmail}</small>}
+          {entry.donorPhone && <small>{entry.donorPhone}</small>}
           {entry.sectionKind !== 'audience' && <small>{money(entry.unitAmountCents)} × {entry.quantity}</small>}
         </div>
         {entry.voidedAt ? <span>{entry.sectionKind === 'audience' ? 'Removed' : 'Voided'}</span>
@@ -169,7 +170,7 @@ export default function Organizer({s, route, online, refresh}: Props) {
           <span>Allow online pledges</span>
         </label>
         <p className="hint">{onlinePledgesEnabled
-          ? 'Audience pledges count toward the total. Names and emails are visible to organizers.'
+          ? 'Audience pledges count toward the total. Names, emails, and phone numbers are visible to organizers.'
           : 'Turn on a public pledge form and show its QR code on the projector.'}</p>
         {acceptingOnlinePledges && <div className="actions">
           <button className="secondary" onClick={() => copy(audienceLink, 'Pledge link')}>Copy pledge link</button>

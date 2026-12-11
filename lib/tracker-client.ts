@@ -22,6 +22,7 @@ export type Entry = {
   sectionKind?: 'room' | 'audience';
   donorName?: string | null;
   donorEmail?: string | null;
+  donorPhone?: string | null;
 };
 export type Section = {
   id: string;

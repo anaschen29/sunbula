@@ -168,8 +168,14 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   const settings = body => json(request(base, { method: 'PATCH', token: room.adminToken, body }));
   const adminState = () => json(request(base + '/state', { token: room.adminToken }));
   const screen = () => json(request(base + '/projector'));
-  const guest = { id: randomUUID(), name: '=Remote Guest', amountCents: 50_000, email: '+guest@example.org' };
-  const guestWithoutEmail = { id: randomUUID(), name: 'Second Guest', amountCents: 25_100 };
+  const guest = {
+    id: randomUUID(), name: '=Remote Guest', amountCents: 50_000,
+    email: '+guest@example.org', phone: '+1 (415) 555-0123',
+  };
+  const secondGuest = {
+    id: randomUUID(), name: 'Second Guest', amountCents: 25_100,
+    email: 'second@example.org', phone: '+213 555 123 456',
+  };
 
   async function expectError(response, status, code) {
     const result = await response;
@@ -202,14 +208,26 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   assert.equal((await screen()).event.onlinePledgesEnabled, true);
 
   for (const invalid of [
-    { name: '' }, { name: 'Line\nBreak' }, { amountCents: 0 }, { amountCents: 1.5 },
-    { amountCents: '500' }, { email: 'invalid-email' }, { id: 'short' },
+    ...['name', 'email', 'phone'].flatMap(field =>
+      [undefined, null, '', '   '].map(value => ({ [field]: value }))),
+    { name: 'Line\nBreak' }, { name: 'a'.repeat(101) },
+    { amountCents: undefined }, { amountCents: null }, { amountCents: 0 },
+    { amountCents: -1 }, { amountCents: 1.5 }, { amountCents: '500' },
+    { email: 'invalid-email' }, { email: 'guest\n@example.org' },
+    { phone: '123456' }, { phone: '+1234567890123456' },
+    { phone: '415-CALL-NOW' }, { phone: '415\n5550123' },
+    { phone: '--- (...)' }, { phone: '+1 '.repeat(20) }, { id: 'short' },
   ]) {
     await expectError(submit({ ...guest, ...invalid }), 400, 'invalid_value');
   }
+  assert.deepEqual((await screen()).totals, { newCents: 0, totalCents: 1_000, pledgeCount: 0 },
+    'Incomplete or invalid contact details never affect the tally');
 
-  const [original, retried, noEmail] = await Promise.all([
-    json(submit(guest)), json(submit(guest)), json(submit(guestWithoutEmail)),
+  const [original, retried, international] = await Promise.all([
+    json(submit(guest)), json(submit(guest)), json(submit({
+      ...secondGuest, name: '  ' + secondGuest.name + '  ',
+      email: '  ' + secondGuest.email + '  ', phone: '  ' + secondGuest.phone + '  ',
+    })),
     json(request(base + '/pledges', {
       method: 'POST', token: room.sections[0].token,
       body: { id: randomUUID(), unitAmountCents: 5_000, quantity: 2 },
@@ -218,8 +236,12 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   assert.deepEqual([original.duplicate, retried.duplicate].sort(), [false, true]);
   assert.deepEqual(Object.keys(original).sort(), ['amountCents', 'duplicate', 'id']);
   assert.equal(original.id, guest.id);
-  assert.equal(noEmail.amountCents, 25_100);
-  for (const altered of [{ amountCents: 51_000 }, { name: 'Different Guest' }, { email: 'other@example.org' }]) {
+  assert.equal(international.amountCents, 25_100);
+  assert.equal((await json(submit(secondGuest))).duplicate, true, 'Trimmed contact details retry as the same pledge');
+  for (const altered of [
+    { amountCents: 51_000 }, { name: 'Different Guest' },
+    { email: 'other@example.org' }, { phone: '+1 (415) 555-0199' },
+  ]) {
     await expectError(submit({ ...guest, ...altered }), 409, 'submission_conflict');
   }
   const totals = { newCents: 85_100, totalCents: 86_100, pledgeCount: 4 };
@@ -229,8 +251,13 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   const saved = state.entries.find(entry => entry.id === guest.id);
   assert.equal(saved.donorName, guest.name);
   assert.equal(saved.donorEmail, guest.email);
+  assert.equal(saved.donorPhone, guest.phone);
   assert.equal(saved.sectionKind, 'audience');
-  assert.equal(state.entries.find(entry => entry.id === guestWithoutEmail.id).donorEmail, null);
+  const secondSaved = state.entries.find(entry => entry.id === secondGuest.id);
+  assert.equal(secondSaved.donorName, secondGuest.name);
+  assert.equal(secondSaved.donorEmail, secondGuest.email);
+  assert.equal(secondSaved.donorPhone, secondGuest.phone);
+  assert.equal(state.entries.find(entry => entry.sectionKind === 'room').donorPhone, null);
   assert.deepEqual((await screen()).totals, totals);
 
   for (const credentials of [{}, { organizer: true }, { token: room.adminToken }, { token: room.sections[0].token }]) {
@@ -238,9 +265,15 @@ async function checkAudienceLedger({ request, json }, firstValue) {
     assert.deepEqual(Object.keys(info).sort(), ['accepting', 'event']);
     assert.deepEqual(Object.keys(info.event).sort(), ['id', 'mode', 'onlinePledgesEnabled', 'status', 'title']);
   }
-  for (const payload of [await screen(), await json(request(base + '/state', { token: room.sections[0].token }))]) {
+  for (const payload of [
+    await screen(), await json(request(base + '/projector', { token: room.adminToken })),
+    await json(request(base + '/state', { token: room.displayToken })),
+    await json(request(base + '/state', { token: room.sections[0].token })),
+  ]) {
     const serialized = JSON.stringify(payload);
-    for (const privateValue of [guest.name, guest.email, guestWithoutEmail.name, room.adminToken]) {
+    for (const privateValue of [
+      guest.name, guest.email, guest.phone, secondGuest.name, secondGuest.email, secondGuest.phone, room.adminToken,
+    ]) {
       assert.ok(!serialized.includes(privateValue), 'Public and room views keep donor details private');
     }
     assert.equal(payload.sections, undefined);
@@ -256,8 +289,10 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   const exported = await request(base + '/export', { token: room.adminToken });
   const csv = await exported.text();
   assert.equal(exported.status, 200);
-  assert.ok(csv.includes('"Donor name","Donor email"'));
-  assert.ok(csv.includes('"\'=Remote Guest","\'+guest@example.org"'), 'Donor details are escaped for CSV spreadsheet formulas');
+  assert.ok(csv.includes('"Donor name","Donor email","Donor phone"'));
+  assert.ok(csv.includes('"\'=Remote Guest","\'+guest@example.org","\'+1 (415) 555-0123"'),
+    'Donor names, emails, and international phone prefixes are escaped for CSV spreadsheet formulas');
+  assert.ok(csv.includes('"Second Guest","second@example.org","\'+213 555 123 456"'));
 
   await settings({ onlinePledgesEnabled: false });
   assert.equal((await json(request(publicForm))).accepting, false);
@@ -279,6 +314,59 @@ async function checkAudienceLedger({ request, json }, firstValue) {
   assert.equal(await firstValue(sessionRowsSql, room.eventId), 0);
   await expectError(request(publicForm), 404, 'event_not_found');
   await expectError(submit(guest), 404, 'event_not_found');
+}
+
+async function checkLegacyAudienceRetries({ request, json }, firstValue) {
+  const room = await json(request('/api/events', {
+    method: 'POST', organizer: true,
+    body: { title: 'Previous online pledges', startingCents: 0, goalCents: 100_000, sectionCount: 1, mode: 'practice' },
+  }));
+  const base = '/api/events/' + room.eventId;
+  const submit = body => request(base + '/audience', { method: 'POST', body });
+  const state = () => json(request(base + '/state', { token: room.adminToken }));
+  await json(request(base, { method: 'PATCH', token: room.adminToken, body: { onlinePledgesEnabled: true } }));
+
+  // These rows represent pledges saved before phone numbers became required.
+  await firstValue(`INSERT INTO fundraiser_pledges
+    (id, event_id, section_id, unit_amount_cents, quantity, total_cents, created_at, created_by, donor_name, donor_email)
+    SELECT 'legacy-audience-no-email', ?1, id, 10000, 1, 10000, '2026-01-01', 'audience', 'Previous Guest', NULL
+    FROM fundraiser_sections WHERE event_id = ?1 AND kind = 'audience' RETURNING id`, room.eventId);
+  await firstValue(`INSERT INTO fundraiser_pledges
+    (id, event_id, section_id, unit_amount_cents, quantity, total_cents, created_at, created_by, donor_name, donor_email)
+    SELECT 'legacy-audience-with-email', ?1, id, 20000, 1, 20000, '2026-01-02', 'audience', 'Earlier Guest', 'earlier@example.org'
+    FROM fundraiser_sections WHERE event_id = ?1 AND kind = 'audience' RETURNING id`, room.eventId);
+  const original = await state();
+  const withoutEmail = { id: 'legacy-audience-no-email', name: 'Previous Guest', amountCents: 10_000, email: '' };
+  const withEmail = { id: 'legacy-audience-with-email', name: 'Earlier Guest', amountCents: 20_000, email: 'earlier@example.org' };
+  for (const pledge of [withoutEmail, withEmail, { ...withoutEmail, email: undefined }]) {
+    const retried = await json(submit(pledge));
+    assert.deepEqual(retried, { id: pledge.id, amountCents: pledge.amountCents, duplicate: true },
+      'An older pending request can confirm its saved pledge without adding another one');
+  }
+  for (const altered of [
+    { name: 'Changed Guest' }, { amountCents: 11_000 }, { email: 'changed@example.org' },
+    { email: 'previous@example.org', phone: '+1 415 555 0199' },
+  ]) {
+    const conflict = await submit({ ...withoutEmail, ...altered });
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).code, 'submission_conflict');
+  }
+  const incompleteNew = await submit({ ...withoutEmail, id: randomUUID() });
+  assert.equal(incompleteNew.status, 400, 'Legacy retry compatibility never admits a new incomplete pledge');
+  const afterRetries = await state();
+  assert.deepEqual(afterRetries.entries, original.entries, 'Legacy retry confirmation preserves the original records');
+  assert.deepEqual(afterRetries.totals, { newCents: 30_000, totalCents: 30_000, pledgeCount: 2 });
+  assert.equal(afterRetries.entries.every(entry => entry.donorPhone === null), true);
+
+  await json(request(base, { method: 'PATCH', token: room.adminToken, body: { onlinePledgesEnabled: false, status: 'closed' } }));
+  assert.equal((await json(submit(withoutEmail))).duplicate, true, 'An old saved success can still be confirmed after closing');
+  await json(request(`${base}/pledges/${withoutEmail.id}/void`, { method: 'POST', token: room.adminToken }));
+  const removed = await submit(withoutEmail);
+  assert.equal(removed.status, 409);
+  assert.equal((await removed.json()).code, 'pledge_removed');
+  assert.deepEqual((await state()).totals, { newCents: 20_000, totalCents: 20_000, pledgeCount: 1 });
+  await json(request(base, { method: 'DELETE', token: room.adminToken }));
+  assert.equal(await firstValue(sessionRowsSql, room.eventId), 0);
 }
 
 async function checkSessionDeletion({ room, request, json, totals }, countRows) {
@@ -337,6 +425,7 @@ test('Cloudflare D1 shares pledges and restricts section details', async t => {
   const ledger = await checkSharedLedger(runtime.dispatchFetch.bind(runtime), organizerKey);
   const db = await runtime.getD1Database('DB');
   await checkAudienceLedger(ledger, (sql, id) => db.prepare(sql).bind(id).first().then(row => Object.values(row)[0]));
+  await checkLegacyAudienceRetries(ledger, (sql, id) => db.prepare(sql).bind(id).first().then(row => Object.values(row)[0]));
   await checkSessionDeletion(ledger, id => db.prepare(sessionRowsSql).bind(id).first('records'));
 });
 
@@ -350,5 +439,6 @@ test('Vercel routes share the migrated libSQL ledger across phones and the proje
   assert.equal(state.status, 200);
   assert.deepEqual((await state.json()).totals, ledger.totals, 'Redeploying preserves the ledger');
   await checkAudienceLedger(ledger, firstValue);
+  await checkLegacyAudienceRetries(ledger, firstValue);
   await checkSessionDeletion(ledger, id => firstValue(sessionRowsSql, id));
 });

@@ -5,7 +5,7 @@ A live pledge tracker for the Muslim Center of San Francisco. Section leads ente
 ## Host on Vercel
 
 1. Import [this GitHub repository](https://github.com/anaschen29/sunbula) into [a new Vercel project](https://vercel.com/new) and select `main`. Choose a project name such as `mcsf-pledge-room` if available. The repository supplies the build command, output folder, and API routes.
-2. Add [Turso from the Vercel Marketplace](https://vercel.com/marketplace/tursocloud/database). Create a database and connect it to the project’s **Production** environment. The integration supplies `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+2. Add [Turso from the Vercel Marketplace](https://vercel.com/marketplace/tursocloud/database). Create a database and connect it to the project’s **Production** environment. Leave **Create database branch for deployment** off for Production so every production deployment uses the same ledger. The integration supplies `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. An existing database can also be connected with these two variables set manually; keep that production connection fixed across deployments.
 3. In **Settings → Environment Variables**, add a private `ORGANIZER_KEY` for **Production**. Generate one locally with `openssl rand -hex 32` and save it for the organizers.
 4. Deploy or redeploy `main` with those three variables in place. The production build creates the database tables and applies future migrations. Open the project’s production URL, enter the organizer key, and create a practice session. Use this same production URL to create the live session and share its links.
 
@@ -25,7 +25,7 @@ A confirmed submission has reached the database. Pending submissions stay on the
 
 Online pledges start turned off for each session. In the organizer view, open **Session settings → Allow online pledges** to enable them. The projector displays a **Scan to pledge** QR code, and **Copy pledge link** lets you share the same form with people watching remotely. Guests do not need the organizer key.
 
-The mobile form requires a name and pledge amount; email is optional. Each confirmed pledge immediately joins the session’s shared ledger under **Audience** and appears in the total on the next screen refresh. Names and emails are visible only in the organizer view and its CSV export. The form records a pledge; it does not collect payment.
+The mobile form requires a full name, email address, phone number, and positive pledge amount. Phone numbers accept international formats. Each confirmed pledge immediately joins the session’s shared ledger under **Audience** and appears in the total on the next screen refresh. Contact details are visible only in the organizer view and its CSV export. The form reminds online pledgers not to raise their hand or submit a written pledge for the same donation, so it is counted once. The form records a pledge; it does not collect payment.
 
 Turn **Allow online pledges** off to stop new submissions and hide the QR code. Previously recorded pledges stay in the total. Closing the session also stops online pledges. In **Recent entries**, choose **Remove pledge** and confirm to subtract an audience pledge from the total. The private ledger retains it as **Removed**; deleting the entire session permanently removes its audience data too.
 
